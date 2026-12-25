@@ -1,0 +1,223 @@
+package com.nikhil.desktop.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.nikhil.desktop.music.DiscoveryAlbum
+import com.nikhil.desktop.music.DiscoveryArtist
+import com.nikhil.desktop.player.PlayGlyph
+import com.nikhil.desktop.ui.screens.PlayGlyphCanvas
+import com.nikhil.desktop.ui.theme.VelunePalette
+import com.nikhil.desktop.ui.theme.VeluneType
+import kotlin.math.absoluteValue
+
+/** Stable gradient hue fallback used while artwork loads or fails. */
+internal fun artworkHue(key: String): Float =
+    (key.hashCode().toInt() % 360).toFloat().absoluteValue
+
+/** Album card with real artwork; click opens the album track list. */
+@Composable
+fun AlbumCard(
+    album: DiscoveryAlbum,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    var focused by remember { mutableStateOf(false) }
+    val subtitle = album.artistName?.takeIf { it.isNotBlank() }
+        ?: album.year?.toString()
+        ?: "Album"
+
+    Column(
+        modifier = modifier
+            .hoverable(interactionSource)
+            .focusable(interactionSource = interactionSource)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .semantics { contentDescription = "Open album ${album.title} by $subtitle" },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = ArtworkShape,
+                    ambientColor = Color.Black.copy(alpha = 0.30f),
+                    spotColor = Color.Black.copy(alpha = 0.30f),
+                ),
+        ) {
+            TrackArtwork(
+                url = album.thumbnailUrl,
+                hue = artworkHue(album.browseId),
+                shape = ArtworkShape,
+                modifier = Modifier.matchParentSize(),
+            )
+            if (hovered || focused) {
+                Box(Modifier.matchParentSize().border(2.dp, VelunePalette.Accent, ArtworkShape))
+            }
+            if (album.year != null && album.artistName.isNullOrBlank()) {
+                Text(
+                    text = album.year.toString(),
+                    style = VeluneType.Micro,
+                    color = VelunePalette.OnSurface,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .background(VelunePalette.Background.copy(alpha = 0.7f), PillShape)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Text(
+            text = album.title,
+            style = VeluneType.TrackTitle,
+            color = VelunePalette.OnSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        Text(
+            text = subtitle,
+            style = VeluneType.Small,
+            color = VelunePalette.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 3.dp),
+        )
+    }
+}
+
+/** Circular artist card with real artwork; click plays the artist's top songs. */
+@Composable
+fun ArtistCard(
+    artist: DiscoveryArtist,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String = "Artist",
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    var focused by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .hoverable(interactionSource)
+            .focusable(interactionSource = interactionSource)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .semantics { contentDescription = "Play top songs by ${artist.name}" },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .padding(6.dp)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.30f),
+                    spotColor = Color.Black.copy(alpha = 0.30f),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            TrackArtwork(
+                url = artist.thumbnailUrl,
+                hue = artworkHue(artist.name),
+                shape = CircleShape,
+                modifier = Modifier.matchParentSize(),
+            )
+            if (hovered || focused) {
+                Box(Modifier.matchParentSize().border(2.dp, VelunePalette.Accent, CircleShape))
+            }
+        }
+        Text(
+            text = artist.name,
+            style = VeluneType.TrackTitle,
+            color = VelunePalette.OnSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Text(
+            text = subtitle,
+            style = VeluneType.Small,
+            color = VelunePalette.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
+
+/**
+ * Small circular play/pause/loading icon control. The icon communicates the action and
+ * state on its own (contentDescription carries the accessible label; no text label).
+ */
+@Composable
+fun PlayCircleButton(
+    glyph: PlayGlyph,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 34.dp,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    var focused by remember { mutableStateOf(false) }
+    val loading = glyph == PlayGlyph.LOADING
+    val enabled = !loading
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .background(
+                color = when {
+                    hovered && enabled -> Color(0xFFD3FF71)
+                    else -> VelunePalette.Accent
+                },
+                shape = CircleShape,
+            )
+            .then(focusedRing(focused, CircleShape))
+            .focusable(interactionSource = interactionSource)
+            .onFocusChanged { focused = it.isFocused }
+            .then(
+                if (enabled) {
+                    Modifier
+                        .hoverable(interactionSource)
+                        .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                } else Modifier
+            )
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        PlayGlyphCanvas(glyph, glyphSize = size * 0.40f)
+    }
+}

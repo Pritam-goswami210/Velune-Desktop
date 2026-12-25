@@ -1,0 +1,27 @@
+# Gradle / Kotlin
+.gradle/
+build/
+.kotlin/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Local configuration and secrets
+local.properties
+.env
+.env.*
+
+# Logs
+*.log
+
+# Built installers (published as GitHub Release assets, not committed)
+release/
+
+# Internal working notes and scratch copies (kept locally, not part of the source release)
+backup_recovery/
+web-preview/
+*_REPORT.md
+*_AUDIT.md
+UI_MIGRATION*.md
