@@ -44,6 +44,13 @@ object VelunePalette {
     val ShadowDialog: Color = Color(0x80000000)
     /** Card shadow at 30% opacity (reference §2 shadows). */
     val ShadowCard: Color = Color(0x4D000000)
+
+    /** Neutral charcoal skeleton base / highlight (low-contrast shimmer). */
+    val SkeletonBase: Color = Color(0xFF1D221E)
+    val SkeletonHighlight: Color = Color(0xFF272D28)
+    /** Neutral artwork placeholder shown after artwork loading fails. */
+    val SkeletonFallback: Color = Color(0xFF181D19)
+    val SkeletonFallbackDeep: Color = Color(0xFF121613)
 }
 
 /** Spacing scale — base 8px; values from plan §4.3 (reference §5). */

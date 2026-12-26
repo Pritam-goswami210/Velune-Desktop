@@ -57,7 +57,6 @@ import com.nikhil.desktop.ui.components.focusedRing
 import com.nikhil.desktop.ui.theme.VelunePalette
 import com.nikhil.desktop.ui.theme.VeluneRadius
 import com.nikhil.desktop.ui.theme.VeluneType
-import kotlin.math.absoluteValue
 
 /**
  * Floating now-playing pill: circular artwork disc, title/artist, transport, timeline and
@@ -166,7 +165,6 @@ fun NowPlayingBar(
                     TrackArtwork(
                         url = currentTrack.artworkUrl,
                         videoId = currentTrack.id,
-                        hue = trackHue(currentTrack),
                         shape = CircleShape,
                         modifier = Modifier
                             .size(50.dp)
@@ -255,9 +253,6 @@ fun NowPlayingBar(
         }
     }
 }
-
-private fun trackHue(track: DesktopTrack): Float =
-    (track.id.hashCode().toInt() % 360).toFloat().absoluteValue
 
 /** Localhost .progress-wrap: mono timestamps around a 4dp rail; volt fill on hover. */
 @Composable

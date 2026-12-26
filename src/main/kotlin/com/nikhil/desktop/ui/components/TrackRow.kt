@@ -92,7 +92,6 @@ fun TrackRow(
         TrackArtwork(
             url = track.artworkUrl,
             videoId = track.id,
-            hue = artworkHue(track.id),
             shape = ArtworkShape,
             modifier = Modifier.size(VeluneSizing.trackArtwork),
         )

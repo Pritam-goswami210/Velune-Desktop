@@ -44,7 +44,6 @@ import com.nikhil.desktop.ui.components.RepeatIcon
 import com.nikhil.desktop.ui.components.ShuffleIcon
 import com.nikhil.desktop.ui.components.TrackArtwork
 import com.nikhil.desktop.ui.components.TrashIcon
-import com.nikhil.desktop.ui.components.artworkHue
 import com.nikhil.desktop.ui.theme.VelunePalette
 import com.nikhil.desktop.ui.theme.VeluneType
 
@@ -247,7 +246,6 @@ private fun QueueRow(
         TrackArtwork(
             url = track.artworkUrl,
             videoId = track.id,
-            hue = artworkHue(track.id),
             shape = com.nikhil.desktop.ui.components.ArtworkShape,
             modifier = Modifier.size(42.dp),
         )

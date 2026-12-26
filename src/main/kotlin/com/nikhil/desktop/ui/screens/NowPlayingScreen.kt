@@ -85,7 +85,6 @@ import com.nikhil.desktop.ui.components.RepeatIcon
 import com.nikhil.desktop.ui.components.ShareIcon
 import com.nikhil.desktop.ui.components.ShuffleIcon
 import com.nikhil.desktop.ui.components.TrackArtwork
-import com.nikhil.desktop.ui.components.artworkHue
 import com.nikhil.desktop.ui.components.focusedRing
 import com.nikhil.desktop.ui.player.VolumeControl
 import com.nikhil.desktop.ui.theme.VeluneElevation
@@ -417,7 +416,6 @@ private fun ArtworkHero(track: DesktopTrack, size: Dp, modifier: Modifier = Modi
         TrackArtwork(
             url = track.artworkUrl,
             videoId = track.id,
-            hue = artworkHue(track.id),
             shape = shape,
             modifier = Modifier.matchParentSize(),
         )

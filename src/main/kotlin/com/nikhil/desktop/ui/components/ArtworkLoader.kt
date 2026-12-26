@@ -170,33 +170,58 @@ private fun sha1Hex(value: String): String =
     MessageDigest.getInstance("SHA-1").digest(value.toByteArray())
         .joinToString("") { "%02x".format(it) }
 
+/** Lifecycle of one artwork box: shimmering skeleton -> image, or neutral fallback. */
+enum class ArtworkPhase { Loading, Loaded, Failed }
+
+internal fun initialArtworkPhase(url: String?, videoId: String?): ArtworkPhase =
+    if (ArtworkLoader.normalizeArtworkUrl(url, videoId) == null) ArtworkPhase.Failed
+    else ArtworkPhase.Loading
+
+internal fun artworkPhaseAfterLoad(image: ImageBitmap?): ArtworkPhase =
+    if (image != null) ArtworkPhase.Loaded else ArtworkPhase.Failed
+
 /**
- * Artwork box: gradient is painted immediately as the loading/error fallback; the real
- * thumbnail is drawn over it once decoded inside [shape]. The bitmap updates whenever
- * the URL/key changes (new track/surface).
+ * Artwork box: shows the shared shimmer skeleton while the real thumbnail is loading, the
+ * decoded bitmap once ready, and a neutral charcoal fallback when no image is available.
+ * All three states occupy the same bounds so content replacing the skeleton never jumps.
  */
 @Composable
 fun TrackArtwork(
     url: String?,
-    hue: Float,
     shape: Shape = ArtworkShape,
     videoId: String? = null,
     modifier: Modifier = Modifier,
     loader: ArtworkLoader = ArtworkLoader.app,
 ) {
+    var phase by remember(url, videoId) { mutableStateOf(initialArtworkPhase(url, videoId)) }
     var bitmap by remember(url, videoId) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(url, videoId) {
-        bitmap = loader.load(url, videoId)
+        if (initialArtworkPhase(url, videoId) == ArtworkPhase.Failed) {
+            phase = ArtworkPhase.Failed
+            bitmap = null
+            return@LaunchedEffect
+        }
+        phase = ArtworkPhase.Loading
+        bitmap = null
+        val loaded = loader.load(url, videoId)
+        bitmap = loaded
+        phase = artworkPhaseAfterLoad(loaded)
     }
-    Box(modifier = modifier.clip(shape).artworkBackground(hue)) {
-        val image = bitmap
-        if (image != null) {
-            Image(
-                bitmap = image,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+    Box(modifier = modifier.clip(shape)) {
+        when (phase) {
+            ArtworkPhase.Loading -> SkeletonBox(
+                modifier = Modifier.matchParentSize(),
+                shape = shape,
             )
+            ArtworkPhase.Failed -> Box(Modifier.matchParentSize().artworkFallback())
+            ArtworkPhase.Loaded -> bitmap?.let { image ->
+                Image(
+                    bitmap = image,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } ?: Box(Modifier.matchParentSize().artworkFallback())
         }
     }
 }

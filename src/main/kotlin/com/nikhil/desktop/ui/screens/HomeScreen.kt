@@ -31,7 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -72,9 +71,13 @@ import com.nikhil.desktop.ui.components.CircleShape50
 import com.nikhil.desktop.ui.components.HoverScale
 import com.nikhil.desktop.ui.components.NoticeBanner
 import com.nikhil.desktop.ui.components.PillButton
+import com.nikhil.desktop.ui.components.SkeletonAlbumCard
+import com.nikhil.desktop.ui.components.SkeletonArtistShelf
+import com.nikhil.desktop.ui.components.SkeletonGrid
+import com.nikhil.desktop.ui.components.SkeletonSectionHeader
+import com.nikhil.desktop.ui.components.SkeletonTrackShelf
 import com.nikhil.desktop.ui.components.TrackArtwork
 import com.nikhil.desktop.ui.components.TrackRow
-import com.nikhil.desktop.ui.components.artworkHue
 import com.nikhil.desktop.ui.components.hoverScale
 import com.nikhil.desktop.ui.layout.ResponsiveGrid
 import com.nikhil.desktop.ui.layout.homeGreeting
@@ -412,7 +415,7 @@ private fun PersonalizedSections(
         AlbumGrid(columns = gridColumns, albums = feed.newReleases, onOpenAlbum = onOpenAlbum)
     }
     if (feed.isLoading && !feed.hasAnything) {
-        LoadingRow("Finding music for you…")
+        PersonalizedSkeleton(gridColumns)
     } else if (feed.isEmpty) {
         FeedMessage(
             text = "No personalized picks are available right now. YouTube Music discovery returned no data.",
@@ -420,6 +423,27 @@ private fun PersonalizedSections(
             onAction = onRetryFeed,
         )
     }
+}
+
+/** Loading skeleton shaped like the personalized sections so content replaces it in place. */
+@Composable
+private fun PersonalizedSkeleton(columns: Int) {
+    repeat(2) {
+        SkeletonSectionHeader()
+        SkeletonTrackShelf()
+    }
+    SkeletonSectionHeader()
+    SkeletonArtistShelf()
+    SkeletonSectionHeader()
+    SkeletonGrid(columns = columns, rows = 2) { _ -> SkeletonAlbumCard() }
+}
+
+@Composable
+private fun FreshHomeSkeleton(columns: Int) {
+    SkeletonSectionHeader()
+    SkeletonTrackShelf()
+    SkeletonSectionHeader()
+    SkeletonGrid(columns = columns, rows = 2) { _ -> SkeletonAlbumCard() }
 }
 
 @Composable
@@ -434,26 +458,6 @@ private fun AlbumGrid(
             album = album,
             onClick = { onOpenAlbum(album) },
             modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-@Composable
-private fun LoadingRow(text: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.padding(top = 24.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        CircularProgressIndicator(
-            color = VelunePalette.Accent,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            text = text,
-            style = VeluneType.Small,
-            color = VelunePalette.TextTertiary,
         )
     }
 }
@@ -565,7 +569,7 @@ private fun FreshHome(
             negative = true,
         )
     } else if (feed.isLoading && !feed.hasAnything) {
-        LoadingRow("Loading music from YouTube Music…")
+        FreshHomeSkeleton(gridColumns)
     }
 
     if (feed.discoverNew.isNotEmpty()) {
@@ -834,7 +838,6 @@ fun HomeTrackCard(
             TrackArtwork(
                 url = track.artworkUrl,
                 videoId = track.id,
-                hue = artworkHue(track.id),
                 shape = ArtworkShape,
                 modifier = Modifier
                     .matchParentSize()

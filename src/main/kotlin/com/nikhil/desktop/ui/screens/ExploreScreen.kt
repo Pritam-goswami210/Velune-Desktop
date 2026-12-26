@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,15 +36,20 @@ import com.nikhil.desktop.player.PlaybackState
 import com.nikhil.desktop.ui.components.AlbumCard
 import com.nikhil.desktop.ui.components.ArtworkShape
 import com.nikhil.desktop.ui.components.PillButton
+import com.nikhil.desktop.ui.components.SkeletonAlbumCard
+import com.nikhil.desktop.ui.components.SkeletonGrid
+import com.nikhil.desktop.ui.components.SkeletonSectionHeader
+import com.nikhil.desktop.ui.components.SkeletonTrackList
+import com.nikhil.desktop.ui.components.SkeletonTrackShelf
 import com.nikhil.desktop.ui.components.BackIcon
 import com.nikhil.desktop.ui.components.IconButton
 import com.nikhil.desktop.ui.components.TrackArtwork
 import com.nikhil.desktop.ui.components.TrackRow
-import com.nikhil.desktop.ui.components.artworkHue
 import com.nikhil.desktop.ui.layout.ResponsiveGrid
-import com.nikhil.desktop.ui.layout.columnsFor
+import com.nikhil.desktop.ui.layout.contentGridColumns
 import com.nikhil.desktop.ui.theme.VelunePalette
 import com.nikhil.desktop.ui.theme.VeluneType
+import kotlinx.coroutines.CancellationException
 
 /**
  * Explore screen backed by real YouTube Music discovery endpoints:
@@ -83,6 +87,8 @@ fun ExploreScreen(
         error = null
         try {
             content = repository.exploreContent()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Could not load Explore"
         } finally {
@@ -105,6 +111,8 @@ fun ExploreScreen(
             val tracks = repository.albumTracks(album.browseId)
             albumTracks = tracks
             if (tracks.isEmpty()) albumError = "No tracks were returned for this album."
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             albumError = e.message ?: "Could not load this album."
         } finally {
@@ -159,7 +167,7 @@ fun ExploreScreen(
 
         val loaded = content
         when {
-            loading && loaded == null -> LoadingRow("Loading from YouTube Music…")
+            loading && loaded == null -> ExploreSkeleton(contentGridColumns(windowWidth))
             error != null -> ExploreEmpty(
                 title = "Explore didn't load",
                 description = error ?: "YouTube Music could not be reached.",
@@ -179,7 +187,7 @@ fun ExploreScreen(
                         subtle = "${loaded.newReleaseAlbums.size} albums",
                     )
                     ResponsiveGrid(
-                        columns = columnsFor(windowWidth),
+                        columns = contentGridColumns(windowWidth),
                         itemCount = loaded.newReleaseAlbums.size,
                     ) { index ->
                         val albumItem = loaded.newReleaseAlbums[index]
@@ -246,7 +254,6 @@ private fun AlbumDetailView(
         ) {
             TrackArtwork(
                 url = album.thumbnailUrl,
-                hue = artworkHue(album.browseId),
                 shape = ArtworkShape,
                 modifier = Modifier.size(168.dp),
             )
@@ -290,19 +297,15 @@ private fun AlbumDetailView(
                             tracks.firstOrNull()?.let { onPlayTrack(it, tracks) }
                         },
                     )
-                    if (loading) {
-                        CircularProgressIndicator(
-                            color = VelunePalette.Accent,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
                 }
             }
         }
 
         when {
-            loading -> LoadingRow("Loading album tracks…")
+            loading -> {
+                SectionHeading(label = "Tracks", subtle = "YouTube Music")
+                SkeletonTrackList(count = 7, showIndex = true, showTrailingPill = true)
+            }
             error != null -> ExploreEmpty(
                 title = "Album didn't load",
                 description = error,
@@ -343,18 +346,12 @@ private fun AlbumDetailView(
 }
 
 @Composable
-private fun LoadingRow(text: String) {
-    Row(
-        modifier = Modifier.padding(top = 28.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        CircularProgressIndicator(
-            color = VelunePalette.Accent,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(text = text, style = VeluneType.Body, color = VelunePalette.TextSecondary)
+private fun ExploreSkeleton(columns: Int) {
+    SkeletonSectionHeader()
+    SkeletonGrid(columns = columns, rows = 2) { _ -> SkeletonAlbumCard() }
+    repeat(2) {
+        SkeletonSectionHeader()
+        SkeletonTrackShelf()
     }
 }
 

@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +34,7 @@ import com.nikhil.desktop.model.DesktopTrack
 import com.nikhil.desktop.player.PlaybackState
 import com.nikhil.desktop.ui.components.CloseIcon
 import com.nikhil.desktop.ui.components.IconButton
+import com.nikhil.desktop.ui.components.SkeletonLine
 import com.nikhil.desktop.ui.theme.VelunePalette
 import com.nikhil.desktop.ui.theme.VeluneType
 
@@ -171,24 +171,17 @@ private fun TrackHeader(track: DesktopTrack) {
 
 @Composable
 private fun LyricsLoading() {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 300.dp)
             .padding(top = 24.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CircularProgressIndicator(
-            color = VelunePalette.Accent,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            text = "Loading lyrics…",
-            style = VeluneType.Body,
-            color = VelunePalette.TextSecondary,
-        )
+        SkeletonLine(fraction = 0.42f, height = 18.dp)
+        repeat(7) { index ->
+            SkeletonLine(fraction = if (index % 3 == 2) 0.58f else 0.82f, height = 14.dp)
+        }
     }
 }
 

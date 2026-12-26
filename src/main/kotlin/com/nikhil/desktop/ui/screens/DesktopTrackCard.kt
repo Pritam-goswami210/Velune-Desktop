@@ -1,7 +1,6 @@
 /*
  * Velune Desktop — Milestone 2: real playback integration.
- * Track card for DesktopTrack (real data from InnerTube). Artwork is a deterministic
- * gradient derived from the track id hash until Coil image loading lands (M3).
+ * Track card for DesktopTrack (real data from InnerTube) with async artwork loading.
  * Copyright (C) 2026 Velune Desktop port. Licensed under GPL-3.0.
  */
 
@@ -31,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,7 +47,6 @@ import com.nikhil.desktop.ui.components.TrackArtwork
 import com.nikhil.desktop.ui.components.hoverScale
 import com.nikhil.desktop.ui.theme.VelunePalette
 import com.nikhil.desktop.ui.theme.VeluneType
-import kotlin.math.absoluteValue
 
 /**
  * Card for a real DesktopTrack: real YouTube Music artwork (gradient while loading/failed),
@@ -68,9 +65,6 @@ fun DesktopTrackCard(
     val hovered by interactionSource.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) }
 
-    val hue = remember(track.id) {
-        (track.id.hashCode().toInt() % 360).toFloat().absoluteValue
-    }
     val glyph = playGlyphFor(isCurrent, playbackState)
     val label = when (glyph) {
         PlayGlyph.LOADING -> "Loading ${track.title}"
@@ -93,16 +87,8 @@ fun DesktopTrackCard(
             TrackArtwork(
                 url = track.artworkUrl,
                 videoId = track.id,
-                hue = hue,
                 shape = ArtworkShape,
-                modifier = Modifier
-                    .matchParentSize()
-                    .shadow(
-                        elevation = 12.dp,
-                        shape = ArtworkShape,
-                        ambientColor = Color.Black.copy(alpha = 0.35f),
-                        spotColor = Color.Black.copy(alpha = 0.35f),
-                    ),
+                modifier = Modifier.matchParentSize(),
             )
             if (isCurrent) {
                 Box(Modifier.matchParentSize().border(2.dp, VelunePalette.Accent, ArtworkShape))

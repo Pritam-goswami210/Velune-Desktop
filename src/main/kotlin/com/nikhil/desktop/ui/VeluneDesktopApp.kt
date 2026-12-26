@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,9 +50,12 @@ import com.nikhil.desktop.storage.VelunePaths
 import com.nikhil.desktop.storage.VeluneStore
 import com.nikhil.desktop.ui.components.PillButton
 import com.nikhil.desktop.ui.components.SearchField
+import com.nikhil.desktop.ui.components.ShimmerHost
+import com.nikhil.desktop.ui.components.SkeletonGrid
+import com.nikhil.desktop.ui.components.SkeletonTrackCard
 import com.nikhil.desktop.ui.layout.ResponsiveGrid
 import com.nikhil.desktop.ui.layout.SidebarMode
-import com.nikhil.desktop.ui.layout.columnsFor
+import com.nikhil.desktop.ui.layout.contentGridColumns
 import com.nikhil.desktop.ui.layout.sidebarModeFor
 import com.nikhil.desktop.ui.navigation.AppSidebar
 import com.nikhil.desktop.ui.navigation.DesktopDestination
@@ -112,6 +114,7 @@ private val ScreenSlideEasing = CubicBezierEasing(0.3f, 0f, 0f, 1f)
 @Composable
 fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
     VeluneDesktopTheme {
+        ShimmerHost {
         // — Services (created once, held in composition) —
         val repository = remember { MusicRepository() }
         val discoveryRepository = remember { DiscoveryRepository() }
@@ -640,6 +643,7 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                 }
             }
         }
+        }
     }
 }
 
@@ -698,20 +702,15 @@ private fun SearchResultsScreen(
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when {
-                isSearching -> Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                isSearching -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
                 ) {
-                    CircularProgressIndicator(
-                        color = VelunePalette.Accent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "Searching…",
-                        style = VeluneType.Body,
-                        color = VelunePalette.TextSecondary,
-                    )
+                    SkeletonGrid(
+                        columns = contentGridColumns(windowWidth),
+                        rows = 2,
+                    ) { _ -> SkeletonTrackCard(actionBelow = true) }
                 }
                 error != null -> EmptyState(
                     title = "Search didn't complete",
@@ -727,7 +726,7 @@ private fun SearchResultsScreen(
                         .verticalScroll(rememberScrollState()),
                 ) {
                     ResponsiveGrid(
-                        columns = columnsFor(windowWidth),
+                        columns = contentGridColumns(windowWidth),
                         itemCount = results.tracks.size,
                     ) { index ->
                         val track = results.tracks[index]

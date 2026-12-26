@@ -39,11 +39,6 @@ import com.nikhil.desktop.ui.theme.VelunePalette
 import com.nikhil.desktop.ui.theme.VeluneSizing
 import com.nikhil.desktop.ui.theme.VeluneSpacing
 import com.nikhil.desktop.ui.theme.VeluneType
-import kotlin.math.absoluteValue
-
-/** Stable gradient hue fallback used while artwork loads or fails. */
-internal fun artworkHue(key: String): Float =
-    (key.hashCode().toInt() % 360).toFloat().absoluteValue
 
 /** Album card with real artwork; click opens the album track list. */
 @Composable
@@ -82,7 +77,6 @@ fun AlbumCard(
         ) {
             TrackArtwork(
                 url = album.thumbnailUrl,
-                hue = artworkHue(album.browseId),
                 shape = ArtworkShape,
                 modifier = Modifier.matchParentSize(),
             )
@@ -161,7 +155,6 @@ fun ArtistCard(
         ) {
             TrackArtwork(
                 url = artist.thumbnailUrl,
-                hue = artworkHue(artist.name),
                 shape = CircleShape,
                 modifier = Modifier.matchParentSize(),
             )
