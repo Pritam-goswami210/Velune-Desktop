@@ -39,7 +39,10 @@ import com.nikhil.desktop.player.PlaybackState
 import com.nikhil.desktop.player.playGlyphFor
 import com.nikhil.desktop.storage.LibraryData
 import com.nikhil.desktop.storage.VeluneStore
+import com.nikhil.desktop.ui.components.ArrowDownIcon
+import com.nikhil.desktop.ui.components.ArrowUpIcon
 import com.nikhil.desktop.ui.components.ArtworkShape
+import com.nikhil.desktop.ui.components.IconButton
 import com.nikhil.desktop.ui.components.PillButton
 import com.nikhil.desktop.ui.components.PillShape
 import com.nikhil.desktop.ui.components.TrackArtwork
@@ -346,9 +349,23 @@ private fun PlaylistTrackRow(
         isCurrent = isCurrent,
         playbackState = playbackState,
         onPlay = onPlay,
+        // Row controls must not move under the cursor on hover (hit-testing follows the scale).
+        scaleOnHover = false,
         trailing = {
-            PillButton(text = "↑", compact = true, enabled = canMoveUp, onClick = onMoveUp)
-            PillButton(text = "↓", compact = true, enabled = canMoveDown, onClick = onMoveDown)
+            IconButton(
+                icon = { ArrowUpIcon(it) },
+                label = "Move up",
+                onClick = onMoveUp,
+                enabled = canMoveUp,
+                size = 32.dp,
+            )
+            IconButton(
+                icon = { ArrowDownIcon(it) },
+                label = "Move down",
+                onClick = onMoveDown,
+                enabled = canMoveDown,
+                size = 32.dp,
+            )
             PillButton(text = "Remove", compact = true, onClick = onRemove)
         },
     )

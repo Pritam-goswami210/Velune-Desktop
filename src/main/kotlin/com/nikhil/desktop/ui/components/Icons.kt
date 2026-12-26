@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as GeometrySize
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -563,5 +564,95 @@ fun CheckIcon(color: Color, iconSize: Dp = IconSize) {
             },
             style = Stroke(width = IconStroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
+    }
+}
+
+/** Crescent moon — sleep timer. */
+@Composable
+fun MoonIcon(color: Color, iconSize: Dp = IconSize) {
+    Canvas(modifier = Modifier.size(iconSize)) {
+        val w = this.size.width
+        val h = this.size.height
+        drawPath(
+            color = color,
+            path = Path().apply {
+                moveTo(w * 0.62f, h * 0.1f)
+                cubicTo(w * 0.3f, h * 0.16f, w * 0.12f, h * 0.48f, w * 0.24f, h * 0.74f)
+                cubicTo(w * 0.34f, h * 0.96f, w * 0.66f, h * 0.98f, w * 0.84f, h * 0.74f)
+                cubicTo(w * 0.54f, h * 0.8f, w * 0.36f, h * 0.5f, w * 0.62f, h * 0.1f)
+                close()
+            },
+        )
+    }
+}
+
+/** Microphone — lyrics. */
+@Composable
+fun LyricsIcon(color: Color, iconSize: Dp = IconSize) {
+    Canvas(modifier = Modifier.size(iconSize)) {
+        val w = this.size.width
+        val h = this.size.height
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.36f, h * 0.06f),
+            size = GeometrySize(w * 0.28f, h * 0.46f),
+            cornerRadius = CornerRadius(w * 0.14f),
+        )
+        drawArc(
+            color = color,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(w * 0.22f, h * 0.2f),
+            size = GeometrySize(w * 0.56f, h * 0.52f),
+            style = Stroke(width = IconStroke, cap = StrokeCap.Round),
+        )
+        drawLine(color, Offset(w * 0.5f, h * 0.72f), Offset(w * 0.5f, h * 0.92f), strokeWidth = IconStroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.32f, h * 0.92f), Offset(w * 0.68f, h * 0.92f), strokeWidth = IconStroke, cap = StrokeCap.Round)
+    }
+}
+
+/** Trash can — clear queue / delete. */
+@Composable
+fun TrashIcon(color: Color, iconSize: Dp = IconSize) {
+    Canvas(modifier = Modifier.size(iconSize)) {
+        val w = this.size.width
+        val h = this.size.height
+        drawLine(color, Offset(w * 0.16f, h * 0.26f), Offset(w * 0.84f, h * 0.26f), strokeWidth = IconStroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.38f, h * 0.26f), Offset(w * 0.42f, h * 0.12f), strokeWidth = IconStroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.62f, h * 0.26f), Offset(w * 0.58f, h * 0.12f), strokeWidth = IconStroke, cap = StrokeCap.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.24f, h * 0.26f),
+            size = GeometrySize(w * 0.52f, h * 0.64f),
+            cornerRadius = CornerRadius(w * 0.06f),
+            style = Stroke(width = IconStroke),
+        )
+        drawLine(color, Offset(w * 0.42f, h * 0.42f), Offset(w * 0.42f, h * 0.74f), strokeWidth = IconStroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.58f, h * 0.42f), Offset(w * 0.58f, h * 0.74f), strokeWidth = IconStroke, cap = StrokeCap.Round)
+    }
+}
+
+/** Arrow pointing up — move item up. */
+@Composable
+fun ArrowUpIcon(color: Color, iconSize: Dp = IconSize) {
+    Canvas(modifier = Modifier.size(iconSize)) {
+        val w = this.size.width
+        val h = this.size.height
+        drawLine(color, Offset(w * 0.5f, h * 0.86f), Offset(w * 0.5f, h * 0.16f), strokeWidth = IconStroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.24f, h * 0.42f), Offset(w * 0.5f, h * 0.16f), strokeWidth = IconStroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.76f, h * 0.42f), Offset(w * 0.5f, h * 0.16f), strokeWidth = IconStroke, cap = StrokeCap.Round)
+    }
+}
+
+/** Arrow pointing down — move item down. */
+@Composable
+fun ArrowDownIcon(color: Color, iconSize: Dp = IconSize) {
+    Canvas(modifier = Modifier.size(iconSize)) {
+        val w = this.size.width
+        val h = this.size.height
+        drawLine(color, Offset(w * 0.5f, h * 0.14f), Offset(w * 0.5f, h * 0.84f), strokeWidth = IconStroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.24f, h * 0.58f), Offset(w * 0.5f, h * 0.84f), strokeWidth = IconStroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.76f, h * 0.58f), Offset(w * 0.5f, h * 0.84f), strokeWidth = IconStroke, cap = StrokeCap.Round)
     }
 }

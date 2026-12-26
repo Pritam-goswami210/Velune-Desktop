@@ -54,31 +54,38 @@ class LclrLibraryReferenceProvider private constructor(
     override val name: String = "LRCLIB"
 
     override suspend fun fetch(track: DesktopTrack): LyricsResult? {
-        val query = buildString {
-            append("https://lrclib.net/api/getTracks?track_name=")
-            append(URLEncoder.encode(track.title, StandardCharsets.UTF_8))
-            append("&artist_name=")
-            append(URLEncoder.encode(track.artists.firstOrNull()?.name ?: "", StandardCharsets.UTF_8))
-            if (track.durationMs > 0) {
-                append("&duration=")
-                append(track.durationMs)
-            }
-            append("&album_name=")
-            append(URLEncoder.encode(track.artists.firstOrNull()?.name ?: "", StandardCharsets.UTF_8))
-            append("&limit=10&page=1")
-        }
-        val response = httpFetch(query)
+        val response = httpFetch(lrclibSearchUrl(track))
+        if (response.code == -1) throw LyricsNetworkException("Couldn't reach LRCLIB. Check your connection.")
         if (response.code != 200) return null
-        val tracks = response.tracks?.takeIf { it.isNotEmpty() } ?: return null
-        val first = tracks.firstOrNull() ?: return null
-        val plain = first.plainLyrics?.trim()?.takeIf { it.isNotBlank() } ?: return null
-        val synced = first.syncedLyrics?.trim()?.takeIf { it.isNotBlank() }
+        val candidates = response.tracks.orEmpty()
+            .filter { !it.plainLyrics.isNullOrBlank() }
+        if (candidates.isEmpty()) return null
+        val artist = track.artists.firstOrNull()?.name?.trim().orEmpty()
+        val byArtist = if (artist.isBlank()) emptyList() else candidates.filter {
+            it.artistName.contains(artist, ignoreCase = true) || artist.contains(it.artistName, ignoreCase = true)
+        }
+        val pool = byArtist.ifEmpty { candidates }
+        // Prefer a synced (timed) entry when LRCLIB has one for this song.
+        val chosen = pool.firstOrNull { !it.syncedLyrics.isNullOrBlank() } ?: pool.first()
+        val plain = chosen.plainLyrics?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val synced = chosen.syncedLyrics?.trim()?.takeIf { it.isNotBlank() }
         return LyricsResult(source = name, plain = plain, synced = synced)
     }
 
     companion object {
         fun create(): LyricsProvider = LclrLibraryReferenceProvider()
     }
+}
+
+/** Raised when LRCLIB cannot be reached (as opposed to "no lyrics for this track"). */
+class LyricsNetworkException(message: String) : Exception(message)
+
+/** LRCLIB search URL: real `/api/search` endpoint, title + primary artist only. */
+internal fun lrclibSearchUrl(track: DesktopTrack): String = buildString {
+    append("https://lrclib.net/api/search?track_name=")
+    append(URLEncoder.encode(track.title, StandardCharsets.UTF_8))
+    append("&artist_name=")
+    append(URLEncoder.encode(track.artists.firstOrNull()?.name ?: "", StandardCharsets.UTF_8))
 }
 
 private object LrclibHttpWorker {

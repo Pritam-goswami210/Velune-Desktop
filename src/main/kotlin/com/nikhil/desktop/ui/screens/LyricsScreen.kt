@@ -1,10 +1,8 @@
 package com.nikhil.desktop.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +13,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -23,28 +22,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nikhil.desktop.model.DesktopTrack
 import com.nikhil.desktop.lyrics.LyricsController
 import com.nikhil.desktop.lyrics.LyricsUi
+import com.nikhil.desktop.model.DesktopTrack
 import com.nikhil.desktop.player.PlaybackState
-import com.nikhil.desktop.ui.components.PillButton
+import com.nikhil.desktop.ui.components.CloseIcon
+import com.nikhil.desktop.ui.components.IconButton
 import com.nikhil.desktop.ui.theme.VelunePalette
 import com.nikhil.desktop.ui.theme.VeluneType
-import com.nikhil.desktop.ui.theme.VeluneSpacing
 
 /**
  * Lyrics screen for the current track.
- * Displays plain or synchronized (timed) lyrics, highlighting the current line
- * as playback progresses. Stale lyrics are cleared when the track changes.
+ * Displays plain or synchronized (timed) lyrics from real providers (LRCLIB), highlighting
+ * and auto-following the current line. Clicking a timed line seeks playback. Stale lyrics
+ * are cleared when the track changes; nothing is ever fabricated.
  */
 @Composable
 fun LyricsScreen(
@@ -54,98 +52,99 @@ fun LyricsScreen(
     playbackState: PlaybackState = PlaybackState.Idle,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onSeek: (Long) -> Unit = {},
 ) {
     val trackId = currentTrack?.id
     val uiState by controller.state.collectAsState()
 
-    // Reset lyrics state when the track changes so stale lyrics never show.
-    var lastTrackId by remember { mutableStateOf<String?>(null) }
-    if (trackId != lastTrackId) {
-        lastTrackId = trackId
-        controller.cancel()
-        if (trackId != null) {
-            controller.request(currentTrack!!)
+    // Request lyrics as a side effect of the track changing; never during composition.
+    LaunchedEffect(trackId) {
+        if (currentTrack != null) {
+            controller.request(currentTrack)
+        } else {
+            controller.clear()
         }
     }
 
-    // Auto-follow: when timed lyrics are available and playback moves, track current line.
-    val currentLineIndex by remember { mutableStateOf(-1) }
     val scrollState = rememberScrollState()
-
-    LaunchedEffect(controller.state, positionMs) {
-        val current = uiState
-        if (current is LyricsUi.Available) {
-            val synced = current.result.synced
-            if (synced != null && synced.isNotEmpty() && positionMs > 0) {
-                val lines = parseLrc(synced)
-                val idx = currentLineIndexFor(lines, positionMs)
-                if (idx != currentLineIndex) {
-                    // Current line index is tracked by recomposition; scroll handled by UI.
-                }
-            }
-        }
-    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
             .padding(start = 24.dp, top = 14.dp, end = 24.dp, bottom = 24.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "Lyrics",
                 style = VeluneType.ScreenTitle,
                 color = VelunePalette.OnSurface,
             )
-            PillButton(text = "Close", compact = true, onClick = onClose)
+            IconButton(
+                icon = { CloseIcon(it) },
+                label = "Close lyrics",
+                onClick = onClose,
+            )
         }
 
         currentTrack?.let { track ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp)
-                    .padding(bottom = 24.dp),
+                    .padding(top = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 TrackHeader(track)
             }
         }
 
-        val currentUiState = uiState
-        when (currentUiState) {
-            is LyricsUi.Idle -> {
-                if (trackId != null) {
-                    LyricsEmpty(
-                        title = "No lyrics available",
-                        description = "Lyrics for “${currentTrack?.title ?: "this track"}” could not be found.",
-                    )
+        // Only the lyrics body scrolls, so the header and Close action stay reachable.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(scrollState),
+        ) {
+            val currentUiState = uiState
+            when (currentUiState) {
+                is LyricsUi.Idle -> {
+                    if (trackId == null) {
+                        LyricsEmpty(
+                            title = "Nothing playing",
+                            description = "Play a track to see its lyrics.",
+                        )
+                    } else {
+                        LyricsEmpty(
+                            title = "No lyrics available",
+                            description = "Lyrics for “${currentTrack.title}” could not be found.",
+                        )
+                    }
                 }
-            }
-            is LyricsUi.Pending -> LyricsLoading()
-            is LyricsUi.Available -> {
-                val result = currentUiState.result
-                val synced = result.synced
-                if (synced != null && synced.isNotEmpty()) {
-                    TimedLyricsView(
-                        lrc = synced,
-                        positionMs = positionMs,
-                    )
-                } else {
-                    PlainLyricsView(
-                        text = result.plain,
-                        source = result.source,
-                    )
+                is LyricsUi.Pending -> LyricsLoading()
+                is LyricsUi.Available -> {
+                    val result = currentUiState.result
+                    val synced = result.synced
+                    if (synced != null && synced.isNotEmpty()) {
+                        TimedLyricsView(
+                            lrc = synced,
+                            positionMs = positionMs,
+                            onSeek = onSeek,
+                        )
+                    } else {
+                        PlainLyricsView(
+                            text = result.plain,
+                            source = result.source,
+                        )
+                    }
                 }
+                is LyricsUi.Error -> LyricsEmpty(
+                    title = "Lyrics unavailable",
+                    description = currentUiState.message,
+                )
             }
-            is LyricsUi.Error -> LyricsEmpty(
-                title = "Lyrics unavailable",
-                description = currentUiState.message,
-            )
         }
     }
 }
@@ -268,14 +267,20 @@ private fun currentLineIndexFor(lines: List<LrcLine>, positionMs: Long): Int {
     return idx
 }
 
-/** Timed lyrics view with current-line highlighting and auto-scroll. */
+/** Timed lyrics view with current-line highlighting, auto-scroll and click-to-seek. */
 @Composable
 private fun TimedLyricsView(
     lrc: String,
     positionMs: Long,
+    onSeek: (Long) -> Unit,
 ) {
     val lines = remember(lrc) { parseLrc(lrc) }
     val currentIndex = remember(positionMs, lines) { currentLineIndexFor(lines, positionMs) }
+    val requesters = remember(lines) { List(lines.size) { BringIntoViewRequester() } }
+
+    LaunchedEffect(currentIndex, lines) {
+        requesters.getOrNull(currentIndex)?.bringIntoView()
+    }
 
     Column(
         modifier = Modifier
@@ -287,9 +292,8 @@ private fun TimedLyricsView(
             LyricsLine(
                 text = line.text,
                 isCurrent = isCurrent,
-                onLineClick = {
-                    // Jump to this line's timestamp when clicked.
-                },
+                onLineClick = { onSeek(line.offsetMs) },
+                modifier = Modifier.bringIntoViewRequester(requesters[index]),
             )
         }
         // Bottom spacer so the last line can scroll into full view.
@@ -302,13 +306,14 @@ private fun LyricsLine(
     text: String,
     isCurrent: Boolean,
     onLineClick: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
-    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val interactionSource = remember { MutableInteractionSource() }
     Text(
         text = text,
         style = if (isCurrent) VeluneType.BodyBold.copy(color = VelunePalette.Accent) else VeluneType.Body,
         color = if (isCurrent) VelunePalette.Accent else VelunePalette.OnSurface,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp, horizontal = 8.dp)
             .clickable(
@@ -316,7 +321,7 @@ private fun LyricsLine(
                 indication = null,
                 onClick = onLineClick,
             )
-            .semantics { contentDescription = "Lyrics line: $text" },
+            .semantics { contentDescription = "Lyrics line: $text. Click to seek." },
         maxLines = Int.MAX_VALUE,
     )
 }

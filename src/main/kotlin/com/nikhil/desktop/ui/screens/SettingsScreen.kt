@@ -65,7 +65,7 @@ fun SettingsScreen(
         Text(text = "Settings", style = VeluneType.ScreenTitle, color = VelunePalette.OnSurface)
 
         SettingsSection("About")
-        SettingRow("App", "Velune Desktop 0.2.0 · backend integration")
+        SettingRow("App", "Velune Desktop 1.0.0")
         SettingRow("UI stack", "Compose Multiplatform (JVM) · Material 3 · dark only")
         SettingRow("Playback engine", "LibVLC via vlcj 4.8.0 (using local VLC installation)")
         SettingRow("Music sources", "YouTube Music via InnerTube (:innertube module)")

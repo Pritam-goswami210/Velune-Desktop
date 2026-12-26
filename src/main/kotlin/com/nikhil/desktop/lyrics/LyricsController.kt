@@ -1,6 +1,7 @@
 package com.nikhil.desktop.lyrics
 
 import com.nikhil.desktop.model.DesktopTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -34,7 +35,17 @@ class LyricsController(
         }
         _state.value = LyricsUi.Pending
         requestJob = scope.launch {
-            val result = repository.lyricsFor(track)
+            val result = try {
+                repository.lyricsFor(track)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Ignore failures for an outdated track (a newer request superseded this one).
+                if (currentTrackId == track.id) {
+                    _state.value = LyricsUi.Error(e.message ?: "Couldn't load lyrics.")
+                }
+                return@launch
+            }
             // Ignore results for an outdated track (a newer request superseded this one).
             if (currentTrackId != track.id) return@launch
             if (result != null && result.plain.isNotBlank()) {
@@ -46,10 +57,17 @@ class LyricsController(
         return LyricsUi.Pending
     }
 
-    /** Cancels any in-flight lyrics request (call from the owner' lifecycle on close). */
+    /** Cancels any in-flight lyrics request (call from the owner's lifecycle on close). */
     fun cancel() {
         requestJob?.cancel()
         requestJob = null
+    }
+
+    /** Cancels and returns to the empty state (e.g. when nothing is playing). */
+    fun clear() {
+        cancel()
+        currentTrackId = null
+        _state.value = LyricsUi.Idle
     }
 
     fun latest(): LyricsUi = _state.value

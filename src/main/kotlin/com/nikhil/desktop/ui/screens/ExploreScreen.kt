@@ -37,6 +37,8 @@ import com.nikhil.desktop.player.PlaybackState
 import com.nikhil.desktop.ui.components.AlbumCard
 import com.nikhil.desktop.ui.components.ArtworkShape
 import com.nikhil.desktop.ui.components.PillButton
+import com.nikhil.desktop.ui.components.BackIcon
+import com.nikhil.desktop.ui.components.IconButton
 import com.nikhil.desktop.ui.components.TrackArtwork
 import com.nikhil.desktop.ui.components.TrackRow
 import com.nikhil.desktop.ui.components.artworkHue
@@ -226,7 +228,19 @@ private fun AlbumDetailView(
             .verticalScroll(rememberScrollState())
             .padding(start = 24.dp, top = 14.dp, end = 24.dp, bottom = 24.dp),
     ) {
-        PillButton(text = "← Back", compact = true, onClick = onBack)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                icon = { BackIcon(it) },
+                label = "Back to Explore",
+                onClick = onBack,
+            )
+            Text(
+                text = "Back",
+                style = VeluneType.Body,
+                color = VelunePalette.TextSecondary,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
             verticalAlignment = Alignment.CenterVertically,

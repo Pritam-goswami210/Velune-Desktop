@@ -64,10 +64,10 @@ It talks directly to YouTube Music through the shared `innertube` Kotlin module 
 | UI | Compose Multiplatform 1.12.0 (Compose Foundation, Material 3, Desktop) |
 | Audio engine | vlcj 4.8.0 → LibVLC (VLC 3.x) |
 | YouTube Music API | Shared `:innertube` module (Ktor client, kotlinx.serialization, NewPipeExtractor on JitPack) |
-| Lyrics | LRCLIB HTTP provider (`lyrics/` package — present, not yet wired to the UI) |
+| Lyrics | LRCLIB HTTP provider (`lyrics/` package), wired to the Lyrics screen |
 | Persistence | kotlinx.serialization JSON files in the app data directory |
 | Build | Gradle 9.3.1 (wrapper included), Compose Desktop packaging (`jpackage` + WiX) |
-| Tests | `kotlin("test")` — 134 tests across 18 suites |
+| Tests | `kotlin("test")` — 149 tests across 21 suites |
 
 ---
 
@@ -245,13 +245,13 @@ msiexec /x "{PRODUCT-CODE}" /qn
 
 These are honest, current limitations — not hidden behind mock behaviour:
 
-- **Queue and Lyrics screens are not reachable yet.** `QueueScreen`, `LyricsScreen`, `SleepTimerController` and the LRCLIB lyrics provider exist in the codebase, but the "Open queue", "Sleep timer" and "Lyrics" buttons in the expanded player are not wired to them.
-- **Some expanded-player menu entries are placeholders.** "Add to playlist" and "Download" are disabled; "New playlist", "View album", "View artist" and "Show lyrics" in the expanded player's menu do not act yet.
-- **Downloads / offline mode** are not implemented. Streams are resolved on demand; the "Download" menu item is intentionally disabled.
-- **Explore browsing** is a placeholder screen; Home discovery and search are live.
-- **Playlists** can be filled from the Playlists screen using "Add queue" or "Add saved"; queue drag-reorder is not implemented (play-next, remove and clear exist in the queue logic but are not exposed in the UI yet).
+- **Downloads / offline mode** are not implemented. Streams are resolved on demand; there is no Download action in the UI.
+- **Explore** searches YouTube Music albums and shows album detail; there is no editorial feed.
+- **Artist actions** play the artist's top tracks; there is no dedicated artist page yet.
+- **Playlists** can be filled from the Playlists screen using "Add queue" or "Add saved", or from the track menu ("Add to playlist" / "New playlist"). Queue reordering uses move up/down buttons rather than drag-and-drop.
+- **Lyrics** come from LRCLIB if a matching entry exists; songs without a match show an honest empty state. Plain lyrics are not auto-scrolled (only timed lyrics are).
 - **Stream resolution** depends on YouTube Music's evolving InnerTube clients. Optional PoTokens can be configured in Settings for web clients; without them the app falls back to clients that return direct audio URLs, which may change over time.
-- **Expanded Now Playing is not scrollable** and can clip its outer transport row on short windows; the default 1200×800 window and maximized windows show it fully.
+- **Expanded Now Playing** scrolls vertically on short windows.
 - **Media keys / media-session integration** is not implemented.
 - **Playback position** is not restored across restarts.
 - The build targets **Windows** first; other desktop targets have not been packaged or tested.
@@ -260,15 +260,15 @@ These are honest, current limitations — not hidden behind mock behaviour:
 
 ## Roadmap
 
-- [ ] Wire the expanded player's Queue and Lyrics buttons to the existing Queue and Lyrics screens
-- [ ] Wire the sleep timer controls to the existing `SleepTimerController`
-- [ ] Add-to-playlist picker and new-playlist creation in the track action menu
-- [ ] Expose queue play-next / remove / clear actions in the UI
-- [ ] Drag-to-reorder queue
-- [ ] Auto-scroll synced lyrics
+- [x] Wire the expanded player's Queue and Lyrics buttons to the existing Queue and Lyrics screens
+- [x] Wire the sleep timer controls to the existing `SleepTimerController`
+- [x] Add-to-playlist picker and new-playlist creation in the track action menu
+- [x] Expose queue play-next / remove / clear actions in the UI
+- [ ] Drag-to-reorder queue (move up/down buttons exist)
+- [x] Auto-scroll synced lyrics
 - [ ] Windows media-key and media-session integration
 - [ ] Download/offline caching where permitted
-- [ ] Explore browsing feed
+- [x] Explore browsing (search + album detail)
 - [ ] Remember playback position across restarts
 
 ---

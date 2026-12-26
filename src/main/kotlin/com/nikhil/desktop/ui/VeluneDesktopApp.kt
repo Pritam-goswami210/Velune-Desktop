@@ -411,7 +411,15 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                         onUpdate = { updated -> settingsStore.update { updated } },
                                         onClearTokens = { settingsStore.clearPoTokens() },
                                     )
-                                    else -> PlaceholderDestination()
+                                    else -> Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        EmptyState(
+                                            title = "Nothing here",
+                                            description = "Choose a destination from the sidebar.",
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -472,43 +480,96 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                 windowWidth = windowWidth,
                                 onClose = { activeOverlay = null },
                                 scope = scope,
+                                onOpenQueue = { activeOverlay = DesktopDestination.Queue },
+                                onOpenLyrics = { activeOverlay = DesktopDestination.Lyrics },
+                                onViewAlbum = { track ->
+                                    val album = track.album
+                                    if (album == null) {
+                                        discoveryNotice = "This track has no album information."
+                                    } else {
+                                        exploreAlbumRequest = DiscoveryAlbum(
+                                            browseId = album.id,
+                                            title = album.title,
+                                            artistName = track.artists.firstOrNull()?.name,
+                                            thumbnailUrl = track.thumbnailUrl,
+                                        )
+                                        selectedDestination = DesktopDestination.Explore
+                                        activeOverlay = null
+                                    }
+                                },
+                                onPlayArtist = { track, onResult ->
+                                    val name = track.artists.firstOrNull()?.name?.trim()
+                                    if (name.isNullOrEmpty()) {
+                                        onResult("No artist information for this track.")
+                                    } else {
+                                        scope.launch {
+                                            val tracks = discoveryRepository.artistTopTracks(name)
+                                            if (tracks.isNotEmpty()) {
+                                                activeOverlay = null
+                                                coordinator.playTrack(tracks.first(), tracks)
+                                                onResult("Playing top songs by $name.")
+                                            } else {
+                                                onResult("No songs found for $name.")
+                                            }
+                                        }
+                                    }
+                                },
                             )
                             DesktopDestination.Queue -> QueueScreen(
                                 queueManager = queueManager,
                                 currentTrackId = controllerTrack?.id,
                                 playbackState = playbackState,
                                 onPlayTrack = { track, context -> coordinator.playTrack(track, context) },
-                                onPlayNext = { track -> queueManager.playNext(listOf(track)) },
-                                onRemoveFromQueue = { index -> queueManager.removeAt(index) },
-                                onClearQueue = { queueManager.clear() },
+                                onRemoveFromQueue = { index ->
+                                    val wasCurrent = queueManager.currentIndex.value == index
+                                    val removed = queueManager.removeAt(index)
+                                    if (removed && wasCurrent) {
+                                        val next = queueManager.currentTrack
+                                        if (next != null) {
+                                            scope.launch {
+                                                coordinator.playTrack(next, queueManager.queue.value)
+                                            }
+                                        } else {
+                                            scope.launch { coordinator.stop() }
+                                        }
+                                    }
+                                },
+                                onClearQueue = {
+                                    queueManager.clear()
+                                    scope.launch { coordinator.stop() }
+                                },
+                                onToggleShuffle = {
+                                    queueManager.toggleShuffle()
+                                    settingsStore.update { it.copy(shuffleEnabled = queueManager.shuffleEnabled.value) }
+                                },
+                                onCycleRepeat = {
+                                    queueManager.cycleRepeatMode()
+                                    settingsStore.update { it.copy(repeatMode = queueManager.repeatMode.value.name) }
+                                },
+                                onClose = { activeOverlay = DesktopDestination.NowPlaying },
                             )
                             DesktopDestination.Lyrics -> LyricsScreen(
                                 controller = lyricsController,
                                 currentTrack = controllerTrack,
                                 positionMs = currentPositionMs,
                                 playbackState = playbackState,
-                                onClose = { activeOverlay = null },
+                                onClose = { activeOverlay = DesktopDestination.NowPlaying },
+                                onSeek = { ms -> scope.launch { controllerState.value?.seek(ms) } },
                             )
-                            else -> PlaceholderDestination()
+                            else -> Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                EmptyState(
+                                    title = "Nothing here",
+                                    description = "Choose a destination from the sidebar.",
+                                )
+                            }
                         }
                     }
                 }
             }
         }
-    }
-}
-
-/** Explore is not wired to a browsing feed yet; state the real limitation honestly. */
-@Composable
-private fun PlaceholderDestination() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        EmptyState(
-            title = "Explore browsing isn't wired yet",
-            description = "This build does not have an Explore browsing screen yet. Search, library, playlists, history and stats are live.",
-        )
     }
 }
 

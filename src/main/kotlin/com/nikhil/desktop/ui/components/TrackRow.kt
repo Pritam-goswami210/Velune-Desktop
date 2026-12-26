@@ -48,6 +48,7 @@ fun TrackRow(
     index: Int? = null,
     caption: String? = null,
     trailing: (@Composable () -> Unit)? = null,
+    scaleOnHover: Boolean = true,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -75,7 +76,7 @@ fun TrackRow(
             .hoverable(interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onPlay)
             .padding(horizontal = 14.dp, vertical = 8.dp)
-            .hoverScale(interactionSource)
+            .then(if (scaleOnHover) Modifier.hoverScale(interactionSource) else Modifier)
             .semantics { contentDescription = label },
         verticalAlignment = Alignment.CenterVertically,
     ) {

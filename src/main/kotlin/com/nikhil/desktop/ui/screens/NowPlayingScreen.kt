@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -19,9 +21,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,10 +44,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -58,6 +67,7 @@ import com.nikhil.desktop.player.formatSleepRemaining
 import com.nikhil.desktop.player.playGlyphFor
 import com.nikhil.desktop.storage.VeluneStore
 import com.nikhil.desktop.ui.actions.TrackActionsMenu
+import com.nikhil.desktop.ui.actions.copyTrackLink
 import com.nikhil.desktop.ui.components.CloseIcon
 import com.nikhil.desktop.ui.components.IconButton
 import com.nikhil.desktop.ui.components.PillButton
@@ -72,6 +82,7 @@ import com.nikhil.desktop.ui.theme.VelunePalette
 import com.nikhil.desktop.ui.theme.VeluneType
 import com.nikhil.desktop.ui.theme.VeluneSpacing
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -98,23 +109,46 @@ fun NowPlayingScreen(
     onClose: () -> Unit,
     scope: CoroutineScope,
     modifier: Modifier = Modifier,
+    onOpenQueue: () -> Unit = {},
+    onOpenLyrics: () -> Unit = {},
+    onViewAlbum: (DesktopTrack) -> Unit = {},
+    onPlayArtist: (DesktopTrack, onResult: (String) -> Unit) -> Unit = { _, _ -> },
 ) {
     val track = currentTrack
-    val isSaved = track != null && store.isTrackSaved(track.id)
-    val queue by queueManager.queue.collectAsState()
-    val currentIndex by queueManager.currentIndex.collectAsState()
+    val libraryData by store.data.collectAsState()
+    val isSaved = track != null && libraryData.savedTracks.any { it.trackId == track.id }
     val repeatMode by queueManager.repeatMode.collectAsState()
     val shuffleEnabled by queueManager.shuffleEnabled.collectAsState()
     val sleepState by sleepTimer.state.collectAsState()
     val sleepRemaining by sleepTimer.remainingMs.collectAsState()
     val sleepNotice by sleepTimer.notice.collectAsState()
 
-    val noticeText = sleepNotice
+    var actionNotice by remember { mutableStateOf<String?>(null) }
+    var showSleepDialog by remember { mutableStateOf(false) }
     var noticeDismissed by remember { mutableStateOf(false) }
+    val noticeText = actionNotice ?: sleepNotice
+
+    LaunchedEffect(actionNotice) {
+        if (actionNotice != null) {
+            delay(4000)
+            actionNotice = null
+        }
+    }
+    LaunchedEffect(noticeText) {
+        if (noticeText != null) noticeDismissed = false
+    }
+
+    val share: (DesktopTrack) -> Unit = { t ->
+        actionNotice = copyTrackLink(t).fold(
+            onSuccess = { url -> "Link copied to clipboard: $url" },
+            onFailure = { "Couldn't copy link to clipboard." },
+        )
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .background(VelunePalette.Background),
     ) {
         // — Header —
@@ -156,6 +190,8 @@ fun NowPlayingScreen(
         if (noticeText != null && !noticeDismissed && noticeText.isNotBlank()) {
             Box(
                 modifier = Modifier
+                    .widthIn(max = 720.dp)
+                    .align(Alignment.CenterHorizontally)
                     .fillMaxWidth()
                     .padding(start = 24.dp, end = 24.dp, bottom = 8.dp)
                     .background(VelunePalette.SurfaceMid, RoundedCornerShape(10.dp))
@@ -171,12 +207,16 @@ fun NowPlayingScreen(
                         text = noticeText,
                         style = VeluneType.Small,
                         color = VelunePalette.TextSecondary,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f).align(Alignment.CenterVertically),
                     )
                     IconButton(
                         icon = { CloseIcon(it) },
                         label = "Dismiss",
-                        onClick = { noticeDismissed = true; sleepTimer.clearNotice() },
+                        onClick = {
+                            noticeDismissed = true
+                            actionNotice = null
+                            sleepTimer.clearNotice()
+                        },
                     )
                 }
             }
@@ -185,14 +225,16 @@ fun NowPlayingScreen(
         // — Artwork + metadata —
         Column(
             modifier = Modifier
+                .widthIn(max = 720.dp)
+                .align(Alignment.CenterHorizontally)
                 .fillMaxWidth()
-                .padding(top = 20.dp)
+                .padding(top = 12.dp)
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
                 modifier = Modifier
-                    .size(minOf(320.dp, (windowWidth - 96.dp).coerceAtLeast(160.dp)))
+                    .size(minOf(280.dp, (windowWidth - 96.dp).coerceAtLeast(160.dp)))
                     .aspectRatio(1f)
                     .shadow(
                         elevation = 24.dp,
@@ -216,19 +258,22 @@ fun NowPlayingScreen(
                 color = VelunePalette.OnSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .padding(top = 20.dp, start = 32.dp, end = 32.dp)
+                    .padding(top = 14.dp, start = 32.dp, end = 32.dp)
                     .fillMaxWidth(0.85f),
             )
             Text(
                 text = track.artistDisplay.ifBlank { "Unknown artist" },
                 style = VeluneType.BodyBold,
                 color = VelunePalette.TextSecondary,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp),
             )
-            if (track.album?.title?.isNotBlank() == true) {
+            val albumTitle = track.album?.title
+            if (!albumTitle.isNullOrBlank()) {
                 Text(
-                    text = track.album!!.title,
+                    text = albumTitle,
                     style = VeluneType.Small,
                     color = VelunePalette.TextTertiary,
                     modifier = Modifier.padding(top = 4.dp),
@@ -237,7 +282,7 @@ fun NowPlayingScreen(
 
             // Share + save actions
             Row(
-                modifier = Modifier.padding(top = 20.dp),
+                modifier = Modifier.padding(top = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -249,25 +294,42 @@ fun NowPlayingScreen(
                 )
                 IconButton(
                     icon = { ShareIcon(it) },
-                    label = "Share",
-                    onClick = {
-                        scope.launch {
-                            shareTrack(track)
-                        }
-                    },
+                    label = "Copy link to clipboard",
+                    onClick = { share(track) },
                 )
                 TrackActionsMenu(
                     track = track,
                     isSaved = isSaved,
-                    onShare = { /* handled by Share button above */ },
-                    onPlayNext = { t: DesktopTrack -> coordinator.playTrack(t, listOf(t)) },
-                    onAddToQueue = { t: DesktopTrack -> queueManager.addTrack(t) },
-                    onCreatePlaylist = { /* handled by caller */ },
-                    onToggleSave = { t: DesktopTrack -> store.toggleTrackSaved(t) },
-                    onViewAlbum = { /* album view handled by ExploreScreen */ },
-                    onViewArtist = { /* artist view handled by ExploreScreen */ },
-                    onDownload = { /* download unsupported — see DownloadNotice */ },
-                    onShowLyrics = { /* lyrics handled by Lyrics button */ },
+                    playlists = libraryData.playlists,
+                    onShare = share,
+                    onPlayNext = { t ->
+                        queueManager.playNext(listOf(t))
+                        actionNotice = "“${t.title}” will play next."
+                    },
+                    onAddToQueue = { t ->
+                        queueManager.addTrack(t)
+                        actionNotice = "Added “${t.title}” to the queue."
+                    },
+                    onAddToPlaylist = { playlistId, t ->
+                        val name = libraryData.playlists.firstOrNull { it.id == playlistId }?.name ?: "playlist"
+                        val added = store.addToPlaylist(playlistId, t)
+                        actionNotice = if (added) "Added “${t.title}” to $name." else "“${t.title}” is already in $name."
+                    },
+                    onCreatePlaylistWithTrack = { name, t ->
+                        runCatching { store.createPlaylist(name) }
+                            .onSuccess { playlist ->
+                                store.addToPlaylist(playlist.id, t)
+                                actionNotice = "Created playlist “${playlist.name}” with “${t.title}”."
+                            }
+                            .onFailure { actionNotice = it.message ?: "Couldn't create playlist." }
+                    },
+                    onToggleSave = { t ->
+                        val saved = store.toggleTrackSaved(t)
+                        actionNotice = if (saved) "Saved “${t.title}”." else "Removed “${t.title}” from saved."
+                    },
+                    onViewAlbum = onViewAlbum,
+                    onPlayArtist = { t -> onPlayArtist(t) { message -> actionNotice = message } },
+                    onShowLyrics = { onOpenLyrics() },
                 )
             }
         }
@@ -275,8 +337,10 @@ fun NowPlayingScreen(
         // — Playback progress —
         Column(
             modifier = Modifier
+                .widthIn(max = 720.dp)
+                .align(Alignment.CenterHorizontally)
                 .fillMaxWidth()
-                .padding(top = 32.dp, start = 24.dp, end = 24.dp),
+                .padding(top = 20.dp, start = 24.dp, end = 24.dp),
         ) {
             ProgressGroup(
                 progress = if (durationMs > 0) positionMs.toFloat() / durationMs.toFloat() else 0f,
@@ -291,8 +355,10 @@ fun NowPlayingScreen(
         // — Playback controls —
         Row(
             modifier = Modifier
+                .widthIn(max = 720.dp)
+                .align(Alignment.CenterHorizontally)
                 .fillMaxWidth()
-                .padding(start = 24.dp, top = 30.dp, end = 24.dp),
+                .padding(start = 24.dp, top = 18.dp, end = 24.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -326,61 +392,144 @@ fun NowPlayingScreen(
         // — Additional actions —
         Row(
             modifier = Modifier
+                .widthIn(max = 720.dp)
+                .align(Alignment.CenterHorizontally)
                 .fillMaxWidth()
-                .padding(start = 24.dp, top = 26.dp, end = 24.dp),
+                .padding(start = 24.dp, top = 14.dp, end = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
                 icon = { QueueIcon(it) },
                 label = "Open queue",
-                onClick = {
-                    // Navigate to queue screen — handled by caller via activeOverlay
-                },
+                onClick = onOpenQueue,
             )
-            ActionPill("Sleep timer", "Sleep timer") {
-                // Open sleep timer dialog — handled by caller
-            }
-            ActionPill("Lyrics", "Show lyrics") {
-                // Navigate to lyrics screen — handled by caller
-            }
+            PillButton(
+                text = when {
+                    sleepState.pauseAtEnd -> "Sleep: end of track"
+                    sleepState.isActive && sleepRemaining != null -> "Sleep ${formatSleepRemaining(sleepRemaining)}"
+                    else -> "Sleep timer"
+                },
+                compact = true,
+                onClick = { showSleepDialog = true },
+            )
+            PillButton(
+                text = "Lyrics",
+                compact = true,
+                onClick = onOpenLyrics,
+            )
         }
 
         // — Sleep timer remaining (if active) —
         val st = sleepState
         val sr = sleepRemaining
-        if (st.isActive && sr != null) {
+        if (st.isActive) {
             Row(
                 modifier = Modifier
+                    .widthIn(max = 720.dp)
+                    .align(Alignment.CenterHorizontally)
                     .fillMaxWidth()
                     .padding(top = 14.dp, start = 24.dp, end = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    text = "Sleep timer: ${formatSleepRemaining(sr)}",
+                    text = if (st.pauseAtEnd) {
+                        "Sleep timer: stop after this track"
+                    } else {
+                        "Sleep timer: ${formatSleepRemaining(sr)}"
+                    },
                     style = VeluneType.Small,
                     color = VelunePalette.TextSecondary,
                 )
-                    IconButton(
-                        icon = { CloseIcon(it) },
-                        label = "Cancel",
-                        onClick = { sleepTimer.cancel() },
-                    )
+                IconButton(
+                    icon = { CloseIcon(it) },
+                    label = "Cancel sleep timer",
+                    onClick = { sleepTimer.cancel() },
+                )
             }
         }
     }
+
+    if (showSleepDialog) {
+        SleepTimerDialog(
+            sleepTimer = sleepTimer,
+            sleepState = sleepState,
+            remainingMs = sleepRemaining,
+            activeTrackId = currentTrack?.id,
+            onDismiss = { showSleepDialog = false },
+        )
+    }
 }
 
-/** Share a track via the system clipboard (real YouTube Music URL). */
-private suspend fun shareTrack(track: DesktopTrack) {
-    val url = "https://music.youtube.com/watch?v=${track.id}"
-    try {
-        java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
-            .setContents(java.awt.datatransfer.StringSelection(url), null)
-    } catch (_: Exception) {
-        // Clipboard not available — silently skip.
-    }
+/** Duration picker + active-timer summary; all options call the real [SleepTimerController]. */
+@Composable
+private fun SleepTimerDialog(
+    sleepTimer: SleepTimerController,
+    sleepState: SleepTimerState,
+    remainingMs: Long?,
+    activeTrackId: String?,
+    onDismiss: () -> Unit,
+) {
+    val durations = listOf(15, 30, 45, 60)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sleep timer", style = VeluneType.Heading, color = VelunePalette.OnSurface) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = when {
+                        sleepState.pauseAtEnd -> "Playback stops after the current track."
+                        sleepState.timerEndsAtMs != null -> "Playback pauses in ${formatSleepRemaining(remainingMs)}."
+                        else -> "Pause playback after a set time."
+                    },
+                    style = VeluneType.Body,
+                    color = VelunePalette.TextSecondary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    durations.forEach { minutes ->
+                        PillButton(
+                            text = "$minutes min",
+                            compact = true,
+                            onClick = {
+                                sleepTimer.startTimer(minutes * 60_000L, activeTrackId)
+                                onDismiss()
+                            },
+                        )
+                    }
+                }
+                if (activeTrackId != null) {
+                    PillButton(
+                        text = "End of track",
+                        compact = true,
+                        onClick = {
+                            sleepTimer.startPauseAtEnd(activeTrackId)
+                            onDismiss()
+                        },
+                    )
+                } else {
+                    Text(
+                        text = "End-of-track stop needs a playing track.",
+                        style = VeluneType.Caption,
+                        color = VelunePalette.TextTertiary,
+                    )
+                }
+                if (sleepState.isActive) {
+                    PillButton(
+                        text = "Cancel timer",
+                        compact = true,
+                        onClick = {
+                            sleepTimer.cancel()
+                            onDismiss()
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            PillButton(text = "Close", compact = true, onClick = onDismiss)
+        },
+    )
 }
 
 /** Progress bar with timestamps and click/drag seek. */
@@ -400,6 +549,8 @@ private fun ProgressGroup(
             text = formatTime(positionMs),
             style = VeluneType.Timestamp,
             color = VelunePalette.TextTertiary,
+            maxLines = 1,
+            softWrap = false,
         )
         ProgressRail(
             progress = progress.coerceIn(0f, 1f),
@@ -407,11 +558,14 @@ private fun ProgressGroup(
             onSeekFraction = { fraction ->
                 if (durationMs > 0) onSeek((fraction * durationMs.toFloat()).toLong())
             },
+            modifier = Modifier.weight(1f),
         )
         Text(
             text = formatTime(durationMs),
             style = VeluneType.Timestamp,
             color = VelunePalette.TextTertiary,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -422,19 +576,27 @@ private fun ProgressRail(
     progress: Float,
     enabled: Boolean,
     onSeekFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val interactionSource = MutableInteractionSource()
     val hovered by interactionSource.collectIsHoveredAsState()
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(16.dp)
             .hoverable(interactionSource)
             .padding(horizontal = 4.dp)
-            .clickable(interactionSource = interactionSource, indication = null, onClick = {
-                // Click-to-seek would need offset detection; kept simple here.
-            })
+            .pointerInput(enabled) {
+                detectTapGestures { offset ->
+                    if (enabled) onSeekFraction((offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(enabled) {
+                detectDragGestures { change, _ ->
+                    if (enabled) onSeekFraction((change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
+                }
+            }
             .semantics { contentDescription = "Playback position" },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -580,20 +742,6 @@ private fun NextGlyph(color: Color) {
             },
         )
     }
-}
-
-/** Secondary action pill. */
-@Composable
-private fun ActionPill(
-    label: String,
-    contentDescription: String,
-    onClick: () -> Unit,
-) {
-    PillButton(
-        text = label,
-        compact = true,
-        onClick = onClick,
-    )
 }
 
 /** Format milliseconds as m:ss. */
