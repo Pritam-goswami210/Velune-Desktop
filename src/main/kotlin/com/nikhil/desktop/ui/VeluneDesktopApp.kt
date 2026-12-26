@@ -239,6 +239,10 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize().background(VelunePalette.Background)) {
             val windowWidth: Dp = maxWidth
             val sidebarMode = sidebarModeFor(windowWidth)
+            val onVolumeChange: (Float) -> Unit = { vol ->
+                settingsStore.update { it.copy(volume = vol) }
+                scope.launch { controllerState.value?.setVolume(vol) }
+            }
             val searching = searchState.query.isNotBlank()
             val activeTrackId = controllerTrack?.id
             val savedIds = remember(libraryData.savedTracks) {
@@ -449,10 +453,7 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                         onSkipNext = { coordinator.skipNext() },
                         onSkipPrevious = { coordinator.skipPrevious() },
                         volume = settings.volume,
-                        onVolumeChange = { vol ->
-                            settingsStore.update { it.copy(volume = vol) }
-                            scope.launch { controllerState.value?.setVolume(vol) }
-                        },
+                        onVolumeChange = onVolumeChange,
                         onSeek = { posMs ->
                             scope.launch { controllerState.value?.seek(posMs) }
                         },
@@ -481,6 +482,8 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                 scope = scope,
                                 onOpenQueue = { activeOverlay = DesktopDestination.Queue },
                                 onOpenLyrics = { activeOverlay = DesktopDestination.Lyrics },
+                                volume = settings.volume,
+                                onVolumeChange = onVolumeChange,
                                 onViewAlbum = { track ->
                                     val album = track.album
                                     if (album == null) {

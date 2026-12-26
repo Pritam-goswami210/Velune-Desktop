@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -353,11 +354,13 @@ private fun formatTime(ms: Long): String {
     return "$minutes:${seconds.toString().padStart(2, '0')}"
 }
 
+/** Shared volume icon + slider; the expanded player passes [fillWidth] to stretch the slider. */
 @Composable
-private fun VolumeControl(
+internal fun VolumeControl(
     volume: Float,
     onVolumeChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    fillWidth: Boolean = false,
 ) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Canvas(modifier = Modifier.size(18.dp)) {
@@ -394,8 +397,8 @@ private fun VolumeControl(
         Slider(
             value = volume,
             onValueChange = onVolumeChange,
-            modifier = Modifier
-                .size(width = 96.dp, height = 28.dp)
+            modifier = (if (fillWidth) Modifier.weight(1f) else Modifier.size(width = 96.dp, height = 28.dp))
+                .height(28.dp)
                 .semantics { contentDescription = "Volume" },
             colors = SliderDefaults.colors(
                 activeTrackColor = VelunePalette.Accent,
@@ -414,13 +417,21 @@ private fun TransportButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
-    val tint = if (hovered) VelunePalette.OnSurface else VelunePalette.TextSecondary
+    val tint = if (hovered || pressed) VelunePalette.OnSurface else VelunePalette.TextSecondary
 
     Box(
         modifier = Modifier
             .size(38.dp)
-            .background(if (hovered) VelunePalette.SurfaceRaised else Color.Transparent, CircleShape)
+            .background(
+                when {
+                    pressed -> VelunePalette.SurfaceElev
+                    hovered -> VelunePalette.SurfaceRaised
+                    else -> Color.Transparent
+                },
+                CircleShape,
+            )
             .then(focusedRing(focused, CircleShape))
             .focusable(interactionSource = interactionSource)
             .onFocusChanged { focused = it.isFocused }
@@ -440,6 +451,8 @@ private fun TransportButton(
 @Composable
 private fun PlayPauseButton(glyph: PlayGlyph, onToggle: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
     val loading = glyph == PlayGlyph.LOADING
 
@@ -447,7 +460,15 @@ private fun PlayPauseButton(glyph: PlayGlyph, onToggle: () -> Unit) {
         modifier = Modifier
             .padding(horizontal = 10.dp)
             .size(48.dp)
-            .background(VelunePalette.Accent, CircleShape)
+            .background(
+                when {
+                    loading -> VelunePalette.Accent
+                    pressed -> VelunePalette.AccentPressed
+                    hovered || focused -> VelunePalette.AccentHover
+                    else -> VelunePalette.Accent
+                },
+                CircleShape,
+            )
             .then(focusedRing(focused, CircleShape))
             .focusable(interactionSource = interactionSource)
             .onFocusChanged { focused = it.isFocused }

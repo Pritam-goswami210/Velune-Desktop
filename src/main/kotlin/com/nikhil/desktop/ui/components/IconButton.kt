@@ -57,6 +57,8 @@ fun IconButton(
     enabled: Boolean = true,
     iconColor: Color = VelunePalette.TextSecondary,
     size: androidx.compose.ui.unit.Dp = VeluneSizing.iconButton,
+    /** Selected/toggled state (shuffle on, repeat on, active sleep timer) — Volt icon. */
+    active: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -64,6 +66,7 @@ fun IconButton(
     var focused by remember { mutableStateOf(false) }
     val tint = when {
         !enabled -> VelunePalette.TextSecondary.copy(alpha = 0.35f)
+        active -> if (hovered || pressed) VelunePalette.AccentHover else VelunePalette.Accent
         hovered || pressed -> VelunePalette.OnSurface
         else -> iconColor
     }

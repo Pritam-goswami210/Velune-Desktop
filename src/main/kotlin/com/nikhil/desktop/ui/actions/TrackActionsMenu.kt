@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nikhil.desktop.model.DesktopTrack
 import com.nikhil.desktop.storage.Playlist
@@ -24,6 +25,7 @@ import com.nikhil.desktop.ui.components.IconButton
 import com.nikhil.desktop.ui.components.MoreOptionsIcon
 import com.nikhil.desktop.ui.components.PillButton
 import com.nikhil.desktop.ui.theme.VelunePalette
+import com.nikhil.desktop.ui.theme.VeluneSizing
 import com.nikhil.desktop.ui.theme.VeluneType
 
 /**
@@ -47,6 +49,8 @@ fun TrackActionsMenu(
     onViewAlbum: (DesktopTrack) -> Unit = {},
     onPlayArtist: (DesktopTrack) -> Unit = {},
     onShowLyrics: (DesktopTrack) -> Unit = {},
+    iconSize: Dp = 18.dp,
+    buttonSize: Dp = VeluneSizing.iconButton,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var showPlaylists by remember { mutableStateOf(false) }
@@ -56,12 +60,13 @@ fun TrackActionsMenu(
 
     Box(modifier = modifier) {
         IconButton(
-            icon = { MoreOptionsIcon(it) },
+            icon = { MoreOptionsIcon(it, iconSize) },
             label = "More actions for ${track.title}",
             onClick = {
                 showPlaylists = false
                 expanded = true
             },
+            size = buttonSize,
         )
         DropdownMenu(
             expanded = expanded,
