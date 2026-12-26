@@ -33,7 +33,10 @@ import com.nikhil.desktop.music.DiscoveryAlbum
 import com.nikhil.desktop.music.DiscoveryArtist
 import com.nikhil.desktop.player.PlayGlyph
 import com.nikhil.desktop.ui.screens.PlayGlyphCanvas
+import com.nikhil.desktop.ui.theme.VeluneElevation
 import com.nikhil.desktop.ui.theme.VelunePalette
+import com.nikhil.desktop.ui.theme.VeluneSizing
+import com.nikhil.desktop.ui.theme.VeluneSpacing
 import com.nikhil.desktop.ui.theme.VeluneType
 import kotlin.math.absoluteValue
 
@@ -68,10 +71,10 @@ fun AlbumCard(
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .shadow(
-                    elevation = 10.dp,
+                    elevation = VeluneElevation.card,
                     shape = ArtworkShape,
-                    ambientColor = Color.Black.copy(alpha = 0.30f),
-                    spotColor = Color.Black.copy(alpha = 0.30f),
+                    ambientColor = VelunePalette.ShadowCard,
+                    spotColor = VelunePalette.ShadowCard,
                 ),
         ) {
             TrackArtwork(
@@ -81,7 +84,7 @@ fun AlbumCard(
                 modifier = Modifier.matchParentSize(),
             )
             if (hovered || focused) {
-                Box(Modifier.matchParentSize().border(2.dp, VelunePalette.Accent, ArtworkShape))
+                Box(Modifier.matchParentSize().border(VeluneSizing.focusRing, VelunePalette.Accent, ArtworkShape))
             }
             if (album.year != null && album.artistName.isNullOrBlank()) {
                 Text(
@@ -90,9 +93,9 @@ fun AlbumCard(
                     color = VelunePalette.OnSurface,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(8.dp)
+                        .padding(VeluneSpacing.sm)
                         .background(VelunePalette.Background.copy(alpha = 0.7f), PillShape)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(horizontal = 6.dp, vertical = VeluneSpacing.xxs),
                 )
             }
         }
@@ -141,10 +144,10 @@ fun ArtistCard(
                 .aspectRatio(1f)
                 .padding(6.dp)
                 .shadow(
-                    elevation = 10.dp,
+                    elevation = VeluneElevation.card,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = 0.30f),
-                    spotColor = Color.Black.copy(alpha = 0.30f),
+                    ambientColor = VelunePalette.ShadowCard,
+                    spotColor = VelunePalette.ShadowCard,
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -155,7 +158,7 @@ fun ArtistCard(
                 modifier = Modifier.matchParentSize(),
             )
             if (hovered || focused) {
-                Box(Modifier.matchParentSize().border(2.dp, VelunePalette.Accent, CircleShape))
+                Box(Modifier.matchParentSize().border(VeluneSizing.focusRing, VelunePalette.Accent, CircleShape))
             }
         }
         Text(
@@ -164,7 +167,7 @@ fun ArtistCard(
             color = VelunePalette.OnSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = VeluneSpacing.sm),
         )
         Text(
             text = subtitle,
@@ -172,7 +175,7 @@ fun ArtistCard(
             color = VelunePalette.TextSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp),
+            modifier = Modifier.padding(top = VeluneSpacing.xxs),
         )
     }
 }
@@ -200,7 +203,7 @@ fun PlayCircleButton(
             .size(size)
             .background(
                 color = when {
-                    hovered && enabled -> Color(0xFFD3FF71)
+                    hovered && enabled -> VelunePalette.AccentHover
                     else -> VelunePalette.Accent
                 },
                 shape = CircleShape,

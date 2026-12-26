@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nikhil.desktop.discovery.HomeFeedController
@@ -464,7 +463,7 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                 // — Overlay layer: expanded player / queue / lyrics —
                 activeOverlay?.let { overlay ->
                     Box(
-                        modifier = Modifier.fillMaxSize().background(Color(0xFF0C0F0D).copy(alpha = 0.85f)),
+                        modifier = Modifier.fillMaxSize().background(VelunePalette.Scrim),
                     ) {
                         when (overlay) {
                             DesktopDestination.NowPlaying -> NowPlayingScreen(

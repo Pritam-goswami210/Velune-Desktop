@@ -29,6 +29,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.nikhil.desktop.ui.theme.VelunePalette
+import com.nikhil.desktop.ui.theme.VeluneRadius
+import com.nikhil.desktop.ui.theme.VeluneSizing
+import com.nikhil.desktop.ui.theme.VeluneSpacing
 import com.nikhil.desktop.ui.theme.VeluneType
 
 /**
@@ -53,7 +56,7 @@ fun IconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     iconColor: Color = VelunePalette.TextSecondary,
-    size: androidx.compose.ui.unit.Dp = 38.dp,
+    size: androidx.compose.ui.unit.Dp = VeluneSizing.iconButton,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -67,11 +70,12 @@ fun IconButton(
 
     TooltipArea(
         tooltip = {
+            val tooltipShape = RoundedCornerShape(VeluneRadius.tooltip)
             Box(
                 modifier = Modifier
-                    .background(VelunePalette.SurfaceMid, RoundedCornerShape(6.dp))
-                    .border(1.dp, VelunePalette.BorderSoft, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .background(VelunePalette.SurfaceMid, tooltipShape)
+                    .border(VeluneSizing.border, VelunePalette.BorderSoft, tooltipShape)
+                    .padding(horizontal = VeluneSpacing.sm, vertical = VeluneSpacing.xs),
             ) {
                 Text(text = label, style = VeluneType.Small, color = VelunePalette.OnSurface)
             }

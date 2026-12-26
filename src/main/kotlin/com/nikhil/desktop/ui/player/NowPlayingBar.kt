@@ -54,6 +54,7 @@ import com.nikhil.desktop.ui.components.ShuffleIcon
 import com.nikhil.desktop.ui.components.TrackArtwork
 import com.nikhil.desktop.ui.components.focusedRing
 import com.nikhil.desktop.ui.theme.VelunePalette
+import com.nikhil.desktop.ui.theme.VeluneRadius
 import com.nikhil.desktop.ui.theme.VeluneType
 import kotlin.math.absoluteValue
 
@@ -103,8 +104,8 @@ fun NowPlayingBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 6.dp)
-                    .background(VelunePalette.SurfaceMid, RoundedCornerShape(18.dp))
-                    .border(1.dp, VelunePalette.BorderSoft, RoundedCornerShape(18.dp))
+                    .background(VelunePalette.SurfaceMid, RoundedCornerShape(VeluneRadius.bar))
+                    .border(1.dp, VelunePalette.BorderSoft, RoundedCornerShape(VeluneRadius.bar))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

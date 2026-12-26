@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,6 +30,8 @@ import com.nikhil.desktop.player.PlaybackState
 import com.nikhil.desktop.player.playGlyphFor
 import com.nikhil.desktop.ui.screens.PlayGlyphCanvas
 import com.nikhil.desktop.ui.theme.VelunePalette
+import com.nikhil.desktop.ui.theme.VeluneSizing
+import com.nikhil.desktop.ui.theme.VeluneSpacing
 import com.nikhil.desktop.ui.theme.VeluneType
 
 /**
@@ -66,16 +67,16 @@ fun TrackRow(
             .fillMaxWidth()
             .background(
                 color = if (hovered) VelunePalette.SurfaceElev else VelunePalette.SurfaceMid,
-                shape = RoundedCornerShape(10.dp),
+                shape = RowShape,
             )
             .border(
-                width = 1.dp,
+                width = VeluneSizing.border,
                 color = if (isCurrent) VelunePalette.Accent else VelunePalette.BorderSoft,
-                shape = RoundedCornerShape(10.dp),
+                shape = RowShape,
             )
             .hoverable(interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onPlay)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = VeluneSpacing.sm)
             .then(if (scaleOnHover) Modifier.hoverScale(interactionSource) else Modifier)
             .semantics { contentDescription = label },
         verticalAlignment = Alignment.CenterVertically,
@@ -93,9 +94,9 @@ fun TrackRow(
             videoId = track.id,
             hue = artworkHue(track.id),
             shape = ArtworkShape,
-            modifier = Modifier.size(42.dp),
+            modifier = Modifier.size(VeluneSizing.trackArtwork),
         )
-        Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(horizontal = VeluneSpacing.md)) {
             Text(
                 text = track.title,
                 style = VeluneType.BodyBold,

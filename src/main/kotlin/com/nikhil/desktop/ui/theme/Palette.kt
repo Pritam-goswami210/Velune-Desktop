@@ -23,8 +23,14 @@ object VelunePalette {
 
     val Accent: Color = Color(0xFFC7F36B)            // --accent: volt — primary actions, selected states
     val AccentBorder: Color = Color(0xFFC7F36B)      // accent border variant
+    /** Hover lift on volt surfaces (localhost filter brightness(1.06) equivalent). */
+    val AccentHover: Color = Color(0xFFD3FF71)
+    /** Pressed state on volt surfaces — drops darker than idle for tactile feedback. */
+    val AccentPressed: Color = Color(0xFFB4DF5C)
     /** Ink used on volt surfaces (contrast-safe instead of pure black). */
     val OnAccent: Color = Color(0xFF0C0F0D)          // --on-accent
+    /** 85% canvas scrim behind transient overlays. */
+    val Scrim: Color = Color(0xD90C0F0D)
 
     val Border: Color = Color(0xFF2A302A)            // --border: dividers, subtle separators
     val BorderSoft: Color = Color(0xFF1E241F)        // --border-soft: softer internal borders
@@ -50,4 +56,31 @@ object VeluneSpacing {
     val xl: Dp = 20.dp
     val xxl: Dp = 24.dp
     val xxxl: Dp = 32.dp
+}
+
+/** Corner radius scale. Existing shared shapes in components/PillButton.kt derive from these. */
+object VeluneRadius {
+    val chip: Dp = 4.dp         // kbd hint chips
+    val tooltip: Dp = 6.dp      // tooltip surface
+    val card: Dp = 8.dp         // compact cards, inputs (CardShape)
+    val row: Dp = 10.dp         // track rows, artwork, nav items
+    val panel: Dp = 12.dp       // panels (PanelShape)
+    val bar: Dp = 18.dp         // now-playing bar pill container
+    val panelLarge: Dp = 20.dp  // empty-state tile, large overlays
+}
+
+/** Control sizing and stroke rules shared across components. */
+object VeluneSizing {
+    val border: Dp = 1.dp
+    val focusRing: Dp = 2.dp
+    val controlCompact: Dp = 26.dp
+    val control: Dp = 36.dp
+    val iconButton: Dp = 38.dp
+    val searchHeight: Dp = 44.dp
+    val trackArtwork: Dp = 42.dp
+}
+
+/** Elevation levels in dp paired with VelunePalette.ShadowCard / ShadowDialog. */
+object VeluneElevation {
+    val card: Dp = 10.dp
 }
