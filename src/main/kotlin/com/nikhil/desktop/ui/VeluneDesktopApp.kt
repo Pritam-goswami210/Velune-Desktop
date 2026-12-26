@@ -36,8 +36,8 @@ import com.nikhil.desktop.discovery.HomeFeedController
 import com.nikhil.desktop.discovery.buildTasteProfile
 import com.nikhil.desktop.music.DiscoveryAlbum
 import com.nikhil.desktop.music.DiscoveryRepository
+import com.nikhil.desktop.music.MusicPlaylistResult
 import com.nikhil.desktop.music.MusicRepository
-import com.nikhil.desktop.music.MusicSearchResults
 import com.nikhil.desktop.model.DesktopTrack
 import com.nikhil.desktop.player.PlaybackController
 import com.nikhil.desktop.player.PlaybackCoordinator
@@ -46,25 +46,21 @@ import com.nikhil.desktop.player.PlaybackState
 import com.nikhil.desktop.player.QueueManager
 import com.nikhil.desktop.player.SleepTimerController
 import com.nikhil.desktop.settings.SettingsStore
+import com.nikhil.desktop.settings.withRecentSearch
 import com.nikhil.desktop.storage.VelunePaths
 import com.nikhil.desktop.storage.VeluneStore
-import com.nikhil.desktop.ui.components.PillButton
-import com.nikhil.desktop.ui.components.SaveToggleButton
 import com.nikhil.desktop.ui.components.SearchField
 import com.nikhil.desktop.ui.components.ShimmerHost
-import com.nikhil.desktop.ui.components.SkeletonGrid
-import com.nikhil.desktop.ui.components.SkeletonTrackCard
-import com.nikhil.desktop.ui.layout.ResponsiveGrid
 import com.nikhil.desktop.ui.layout.SidebarMode
 import com.nikhil.desktop.ui.layout.contentGridColumns
 import com.nikhil.desktop.ui.layout.sidebarModeFor
 import com.nikhil.desktop.ui.navigation.AppSidebar
 import com.nikhil.desktop.ui.navigation.DesktopDestination
 import com.nikhil.desktop.ui.player.NowPlayingBar
-import com.nikhil.desktop.ui.screens.DesktopTrackCard
 import com.nikhil.desktop.ui.screens.EmptyState
 import com.nikhil.desktop.ui.screens.ExploreScreen
 import com.nikhil.desktop.ui.screens.HistoryScreen
+import com.nikhil.desktop.ui.screens.SearchScreen
 import com.nikhil.desktop.ui.actions.TrackActionHandlers
 import com.nikhil.desktop.ui.actions.copyTrackLink
 import com.nikhil.desktop.ui.screens.HomeScreen
@@ -106,7 +102,7 @@ private val NavKeyOrder = listOf(
 private val ScreenSlideEasing = CubicBezierEasing(0.3f, 0f, 0f, 1f)
 
 /**
- * Root scaffold — sidebar | (top bar with search + content) over a persistent now-playing bar.
+ * Root scaffold â€” sidebar | (top bar with search + content) over a persistent now-playing bar.
  *
  * Backend integration: real search + stream resolution via MusicRepository, playback via
  * PlaybackController/PlaybackCoordinator, and persistent library/history/stats/settings
@@ -116,7 +112,7 @@ private val ScreenSlideEasing = CubicBezierEasing(0.3f, 0f, 0f, 1f)
 fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
     VeluneDesktopTheme {
         ShimmerHost {
-        // — Services (created once, held in composition) —
+        // â€” Services (created once, held in composition) â€”
         val repository = remember { MusicRepository() }
         val discoveryRepository = remember { DiscoveryRepository() }
         val queueManager = remember { QueueManager() }
@@ -127,7 +123,7 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
         val controllerState = remember { mutableStateOf<PlaybackController?>(null) }
         val playbackError = remember { mutableStateOf<String?>(null) }
 
-        // Sleep timer and lyrics controllers — composition-scoped, no raw threads.
+        // Sleep timer and lyrics controllers â€” composition-scoped, no raw threads.
         val sleepTimer = remember(scope) {
             SleepTimerController(
                 scope = scope,
@@ -173,21 +169,23 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
             }
         }
 
-        // — UI state —
+        // â€” UI state â€”
         var selectedDestination by remember { mutableStateOf<DesktopDestination>(DesktopDestination.Home) }
         val searchController = remember(scope) {
             SearchController(scope = scope, search = { query -> repository.search(query) })
         }
         val searchState by searchController.state.collectAsState()
+        var searchActive by remember { mutableStateOf(false) }
+        var browseCategories by remember { mutableStateOf<List<String>>(emptyList()) }
         var playbackState by remember { mutableStateOf(PlaybackState.Idle) }
         var controllerTrack by remember { mutableStateOf<DesktopTrack?>(null) }
         var currentPositionMs by remember { mutableStateOf(0L) }
         var currentDurationMs by remember { mutableStateOf(0L) }
 
-        // — Overlay state for expanded player / queue / lyrics —
+        // â€” Overlay state for expanded player / queue / lyrics â€”
         var activeOverlay by remember { mutableStateOf<DesktopDestination?>(null) }
 
-        // — Personalized Home feed: real taste profile from history + library —
+        // â€” Personalized Home feed: real taste profile from history + library â€”
         val homeFeedController = remember(scope) {
             HomeFeedController(scope = scope, source = discoveryRepository)
         }
@@ -215,6 +213,16 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
             if (discoveryNotice != null) {
                 delay(5000)
                 discoveryNotice = null
+            }
+        }
+        LaunchedEffect(searchState.submittedQuery, searchState.results, searchState.isSearching) {
+            val submitted = searchState.submittedQuery ?: return@LaunchedEffect
+            if (searchState.results == null || searchState.isSearching) return@LaunchedEffect
+            settingsStore.update { it.copy(recentSearches = withRecentSearch(it.recentSearches, submitted)) }
+        }
+        LaunchedEffect(searchActive) {
+            if (searchActive && browseCategories.isEmpty()) {
+                browseCategories = discoveryRepository.browseCategories()
             }
         }
 
@@ -250,7 +258,7 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                 settingsStore.update { it.copy(volume = vol) }
                 scope.launch { controllerState.value?.setVolume(vol) }
             }
-            val searching = searchState.query.isNotBlank()
+            val searching = searchState.query.isNotBlank() || searchActive
             val activeTrackId = controllerTrack?.id
             val savedIds = remember(libraryData.savedTracks) {
                 libraryData.savedTracks.mapTo(mutableSetOf()) { it.trackId }
@@ -277,28 +285,28 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                 },
                 onPlayNext = { t ->
                     queueManager.playNext(listOf(t))
-                    discoveryNotice = "“${t.title}” will play next."
+                    discoveryNotice = "â€œ${t.title}â€ will play next."
                 },
                 onAddToQueue = { t ->
                     queueManager.addTrack(t)
-                    discoveryNotice = "Added “${t.title}” to the queue."
+                    discoveryNotice = "Added â€œ${t.title}â€ to the queue."
                 },
                 onAddToPlaylist = { playlistId, t ->
                     val name = libraryData.playlists.firstOrNull { it.id == playlistId }?.name ?: "playlist"
                     val added = store.addToPlaylist(playlistId, t)
-                    discoveryNotice = if (added) "Added “${t.title}” to $name." else "“${t.title}” is already in $name."
+                    discoveryNotice = if (added) "Added â€œ${t.title}â€ to $name." else "â€œ${t.title}â€ is already in $name."
                 },
                 onCreatePlaylistWithTrack = { name, t ->
                     runCatching { store.createPlaylist(name) }
                         .onSuccess { playlist ->
                             store.addToPlaylist(playlist.id, t)
-                            discoveryNotice = "Created playlist “${playlist.name}” with “${t.title}”."
+                            discoveryNotice = "Created playlist â€œ${playlist.name}â€ with â€œ${t.title}â€."
                         }
                         .onFailure { discoveryNotice = it.message ?: "Couldn't create playlist." }
                 },
                 onToggleSave = { t ->
                     val savedNow = store.toggleTrackSaved(t)
-                    discoveryNotice = if (savedNow) "Saved “${t.title}”." else "Removed “${t.title}” from saved."
+                    discoveryNotice = if (savedNow) "Saved â€œ${t.title}â€." else "Removed â€œ${t.title}â€ from saved."
                 },
                 onViewAlbum = { track ->
                     val album = track.album
@@ -342,12 +350,13 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                             selectedDestination = destination
                             requestedPlaylistId = null
                             // Leaving search via the sidebar clears the query and cancels requests.
+                            searchActive = false
                             searchController.clear()
                             discoveryNotice = null
                         },
                     )
                     Column(modifier = Modifier.weight(1f)) {
-                        // — Top bar: search pill (Ctrl+K) + version badge (localhost .topbar) —
+                        // â€” Top bar: search pill (Ctrl+K) + version badge (localhost .topbar) â€”
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -363,16 +372,25 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(Modifier.fillMaxWidth()) {
-                                // Localhost .search-pill: min(520px, 100%) — 360px under 640dp
+                                // Localhost .search-pill: min(520px, 100%) â€” 360px under 640dp
                                 val pillMax = if (windowWidth < 640.dp) 360.dp else 520.dp
                                 SearchField(
                                     value = searchState.query,
-                                    onValueChange = searchController::onQueryChange,
+                                    onValueChange = {
+                                        searchActive = true
+                                        searchController.onQueryChange(it)
+                                    },
                                     focusRequester = searchFocusRequester,
                                     modifier = Modifier
                                         .align(Alignment.CenterStart)
                                         .widthIn(max = pillMax),
+                                    onFocused = { focused -> if (focused) searchActive = true },
                                     onSearchSubmitted = searchController::submitNow,
+                                    onClear = {
+                                        searchController.clear()
+                                        searchActive = false
+                                        discoveryNotice = null
+                                    },
                                 )
                                 Text(
                                     text = "v1.0.0",
@@ -383,7 +401,7 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                             }
                         }
 
-                        // — Content area: directional slide between destinations —
+                        // â€” Content area: directional slide between destinations â€”
                         Box(modifier = Modifier.weight(1f)) {
                             val contentKey: String = if (searching) KeySearch else selectedDestination.id
                             AnimatedContent(
@@ -401,7 +419,7 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                 label = "screenSlide",
                             ) { key ->
                                 when {
-                                    key == KeySearch -> SearchResultsScreen(
+                                    key == KeySearch -> SearchScreen(
                                         query = searchState.query,
                                         windowWidth = windowWidth,
                                         results = searchState.results.takeIf {
@@ -409,12 +427,51 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                         },
                                         isSearching = searchState.isSearching,
                                         error = searchState.error,
-                                        savedIds = savedIds,
+                                        recentSearches = settings.recentSearches,
+                                        browseCategories = browseCategories,
+                                        actions = trackActions,
                                         currentTrackId = activeTrackId,
                                         playbackState = playbackState,
                                         onPlayTrack = { track, context -> coordinator.playTrack(track, context) },
-                                        onToggleSave = { track -> store.toggleTrackSaved(track) },
+                                        onPlayPlaylist = { playlist ->
+                                            discoveryNotice = "Loading playlist \u201C${playlist.title}\u201Dâ€¦"
+                                            scope.launch {
+                                                val tracks = runCatching { repository.playlistTracks(playlist.id) }
+                                                    .getOrNull().orEmpty()
+                                                if (tracks.isNotEmpty()) {
+                                                    discoveryNotice = null
+                                                    coordinator.playTrack(tracks.first(), tracks)
+                                                } else {
+                                                    discoveryNotice = "Couldn't load playlist \u201C${playlist.title}\u201D from YouTube Music."
+                                                }
+                                            }
+                                        },
+                                        onOpenAlbum = { album ->
+                                            searchActive = false
+                                            searchController.clear()
+                                            discoveryNotice = null
+                                            exploreAlbumRequest = album
+                                            selectedDestination = DesktopDestination.Explore
+                                        },
+                                        onPlayArtist = { artist ->
+                                            scope.launch {
+                                                val tracks = discoveryRepository.artistTopTracks(artist.name)
+                                                if (tracks.isNotEmpty()) {
+                                                    discoveryNotice = null
+                                                    coordinator.playTrack(tracks.first(), tracks)
+                                                } else {
+                                                    discoveryNotice = "No songs found for ${artist.name}."
+                                                }
+                                            }
+                                        },
+                                        onSearchSuggestion = { suggestion ->
+                                            searchController.onQueryChange(suggestion)
+                                            searchController.submitNow()
+                                        },
                                         onRetry = searchController::retry,
+                                        onShowLyrics = { activeOverlay = DesktopDestination.Lyrics },
+                                        notice = discoveryNotice,
+                                        onDismissNotice = { discoveryNotice = null },
                                     )
                                     key == DesktopDestination.Home.id -> HomeScreen(
                                         windowWidth = windowWidth,
@@ -460,11 +517,13 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                         windowWidth = windowWidth,
                                         currentTrackId = activeTrackId,
                                         playbackState = playbackState,
-                                        savedIds = savedIds,
+                                        actions = trackActions,
                                         onPlayTrack = { track, context -> coordinator.playTrack(track, context) },
-                                        onToggleSave = { track -> store.toggleTrackSaved(track) },
                                         initialAlbum = exploreAlbumRequest,
                                         onConsumeInitialAlbum = { exploreAlbumRequest = null },
+                                        onShowLyrics = { activeOverlay = DesktopDestination.Lyrics },
+                                        notice = discoveryNotice,
+                                        onDismissNotice = { discoveryNotice = null },
                                     )
                                     key == DesktopDestination.Library.id -> LibraryScreen(
                                         windowWidth = windowWidth,
@@ -530,7 +589,7 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                     }
                 }
 
-                // — Now-playing pill appears only once a track is loaded/playing —
+                // â€” Now-playing pill appears only once a track is loaded/playing â€”
                 if (controllerTrack != null) {
                     NowPlayingBar(
                         currentTrack = controllerTrack,
@@ -562,7 +621,7 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                     )
                 }
 
-                // — Overlay layer: expanded player / queue / lyrics —
+                // â€” Overlay layer: expanded player / queue / lyrics â€”
                 activeOverlay?.let { overlay ->
                     Box(
                         modifier = Modifier.fillMaxSize().background(VelunePalette.Scrim),
@@ -677,110 +736,3 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
     }
 }
 
-/** Live search results screen — debounced YouTube Music results, no mock data. */
-@Composable
-private fun SearchResultsScreen(
-    query: String,
-    windowWidth: Dp,
-    results: MusicSearchResults?,
-    isSearching: Boolean,
-    error: String?,
-    savedIds: Set<String>,
-    currentTrackId: String?,
-    playbackState: PlaybackState,
-    onPlayTrack: (DesktopTrack, List<DesktopTrack>) -> Unit,
-    onToggleSave: (DesktopTrack) -> Unit,
-    onRetry: () -> Unit,
-) {
-    val trimmedQuery = query.trim()
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(start = 24.dp, top = 14.dp, end = 24.dp, bottom = 24.dp),
-    ) {
-        Text(
-            text = if (trimmedQuery.isEmpty()) "Search" else "Results for \"$trimmedQuery\"",
-            style = VeluneType.ScreenTitle,
-            color = VelunePalette.OnSurface,
-        )
-        Text(
-            text = when {
-                error != null -> "YouTube Music search failed"
-                results != null -> "${results.tracks.size} ${if (results.tracks.size == 1) "track" else "tracks"} from YouTube Music"
-                else -> "Searching YouTube Music…"
-            },
-            style = VeluneType.Micro,
-            color = VelunePalette.TextTertiary,
-            modifier = Modifier.padding(top = VeluneSpacing.xs),
-        )
-
-        error?.let {
-            Row(
-                modifier = Modifier.padding(top = VeluneSpacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = it,
-                    style = VeluneType.Caption,
-                    color = VelunePalette.Negative,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                PillButton(text = "Retry", compact = true, primary = true, onClick = onRetry)
-            }
-        }
-
-        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            when {
-                isSearching -> Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    SkeletonGrid(
-                        columns = contentGridColumns(windowWidth),
-                        rows = 2,
-                    ) { _ -> SkeletonTrackCard(actionBelow = true) }
-                }
-                error != null -> EmptyState(
-                    title = "Search didn't complete",
-                    description = "Check your connection and retry the search.",
-                )
-                results != null && results.tracks.isEmpty() -> EmptyState(
-                    title = "Nothing found",
-                    description = "No YouTube Music track matches \"$trimmedQuery\".",
-                )
-                results != null -> Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    ResponsiveGrid(
-                        columns = contentGridColumns(windowWidth),
-                        itemCount = results.tracks.size,
-                    ) { index ->
-                        val track = results.tracks[index]
-                        val saved = track.id in savedIds
-                        DesktopTrackCard(
-                            track = track,
-                            isCurrent = track.id == currentTrackId,
-                            playbackState = playbackState,
-                            onPlay = { onPlayTrack(track, results.tracks) },
-                            actions = {
-                                SaveToggleButton(
-                                    isSaved = saved,
-                                    onToggle = { onToggleSave(track) },
-                                )
-                            },
-                        )
-                    }
-                }
-                else -> Text(
-                    text = "Keep typing to search YouTube Music.",
-                    style = VeluneType.Body,
-                    color = VelunePalette.TextSecondary,
-                )
-            }
-        }
-    }
-}

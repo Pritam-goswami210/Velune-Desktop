@@ -56,6 +56,7 @@ fun SearchField(
     focusRequester: FocusRequester? = null,
     onFocused: (Boolean) -> Unit = {},
     onSearchSubmitted: () -> Unit = {},
+    onClear: () -> Unit = {},
     placeholder: String = "Search",
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -108,6 +109,9 @@ fun SearchField(
                         if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
                             onSearchSubmitted()
                             true
+                        } else if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && value.isNotEmpty()) {
+                            onClear()
+                            true
                         } else {
                             false
                         }
@@ -124,7 +128,21 @@ fun SearchField(
                 )
             }
         }
-        if (value.isEmpty() && !focused) {
+        if (value.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clickable(interactionSource = interactionSource, indication = null, onClick = onClear)
+                    .semantics { contentDescription = "Clear search" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "×",
+                    style = VeluneType.CaptionBold.copy(fontSize = 18.sp),
+                    color = VelunePalette.TextSecondary,
+                )
+            }
+        } else if (!focused) {
             // Localhost .kbd — JetBrains Mono 10px chip (Timestamp is the mono style)
             Text(
                 text = "Ctrl+K",

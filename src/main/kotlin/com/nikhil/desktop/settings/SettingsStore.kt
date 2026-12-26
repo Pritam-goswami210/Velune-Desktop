@@ -24,6 +24,7 @@ data class AppSettings(
     val poTokenGvs: String = "",
     val poTokenPlayer: String = "",
     val webClientPoTokenEnabled: Boolean = false,
+    val recentSearches: List<String> = emptyList(),
 ) {
     val hasAnyPoToken: Boolean
         get() = poToken.isNotBlank() || poTokenGvs.isNotBlank() || poTokenPlayer.isNotBlank()
@@ -37,6 +38,7 @@ data class AppSettings(
         poToken = poToken.trim(),
         poTokenGvs = poTokenGvs.trim(),
         poTokenPlayer = poTokenPlayer.trim(),
+        recentSearches = normalizeRecentSearches(recentSearches),
     )
 
     fun toPlaybackAuthState(base: PlaybackAuthState = YouTube.authState): PlaybackAuthState =
@@ -46,6 +48,24 @@ data class AppSettings(
             poTokenPlayer = poTokenPlayer.trim().takeIf { it.isNotEmpty() },
             webClientPoTokenEnabled = webClientPoTokenEnabled,
         )
+}
+
+const val MAX_RECENT_SEARCHES = 8
+
+/** Trims, drops blanks, dedupes case-insensitively and caps recent searches. */
+fun normalizeRecentSearches(raw: List<String>): List<String> = raw
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+    .distinctBy { it.lowercase() }
+    .take(MAX_RECENT_SEARCHES)
+
+/** Moves a submitted query to the front of the recents list (latest first). */
+fun withRecentSearch(current: List<String>, rawQuery: String): List<String> {
+    val query = rawQuery.trim()
+    if (query.isEmpty()) return normalizeRecentSearches(current)
+    return normalizeRecentSearches(
+        listOf(query) + current.filterNot { it.trim().equals(query, ignoreCase = true) },
+    )
 }
 
 class SettingsStore private constructor(

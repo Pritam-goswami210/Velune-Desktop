@@ -14,6 +14,25 @@ class SettingsStoreTest {
     private fun tempFile() = Files.createTempDirectory("velune-settings-test").resolve("settings.json")
 
     @Test
+    fun recentSearchesAreDedupedCappedAndPersisted() {
+        var list = emptyList<String>()
+        list = withRecentSearch(list, "  Attention  ")
+        list = withRecentSearch(list, "Hukum")
+        list = withRecentSearch(list, "attention")
+        assertEquals(listOf("attention", "Hukum"), list)
+        repeat(10) { list = withRecentSearch(list, "query-$it") }
+        assertEquals(8, list.size)
+        assertEquals("query-9", list.first())
+        assertEquals(list, normalizeRecentSearches(list + list))
+        assertTrue(normalizeRecentSearches(listOf("  ", "")).isEmpty())
+
+        val file = tempFile()
+        val store = SettingsStore.open(file)
+        store.update { it.copy(recentSearches = list) }
+        assertEquals(list, SettingsStore.open(file).settings.value.recentSearches)
+    }
+
+    @Test
     fun defaultsAreSane() {
         val s = AppSettings()
         assertEquals(0.7f, s.volume)

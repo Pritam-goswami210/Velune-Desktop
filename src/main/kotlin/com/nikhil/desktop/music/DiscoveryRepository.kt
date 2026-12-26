@@ -85,6 +85,7 @@ interface DiscoveryGateway {
     suspend fun newReleaseAlbums(): List<DiscoveryAlbum>
     suspend fun homeSections(): List<DiscoverySection>
     suspend fun albumTracks(browseId: String): List<DesktopTrack>
+    suspend fun moodGenres(): List<String>
 
     object Default : DiscoveryGateway {
         override suspend fun visitorData(): Result<String> = YouTube.visitorData()
@@ -145,6 +146,10 @@ interface DiscoveryGateway {
                 ?.songs
                 ?.map { it.toDesktopTrack() }
                 .orEmpty()
+        }.getOrDefault(emptyList())
+
+        override suspend fun moodGenres(): List<String> = runCatching {
+            YouTube.moodAndGenres().getOrNull().orEmpty().flatMap { it.items }.map { it.title }
         }.getOrDefault(emptyList())
 
         /**
@@ -284,5 +289,15 @@ class DiscoveryRepository(
         val albums = async { newReleaseAlbums() }
         val sections = async { homeSections() }
         ExploreContent(newReleaseAlbums = albums.await(), homeSections = sections.await())
+    }
+
+    /** Real YouTube Music mood/genre titles used as browse-category shortcuts on Search. */
+    suspend fun browseCategories(): List<String> = safeList {
+        ensureSession()
+        gateway.moodGenres()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .take(12)
     }
 }

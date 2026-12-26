@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,8 +32,13 @@ import com.nikhil.desktop.music.DiscoveryAlbum
 import com.nikhil.desktop.music.DiscoveryRepository
 import com.nikhil.desktop.music.ExploreContent
 import com.nikhil.desktop.player.PlaybackState
+import com.nikhil.desktop.ui.actions.TrackActionHandlers
+import com.nikhil.desktop.ui.actions.TrackActionsMenu
 import com.nikhil.desktop.ui.components.AlbumCard
 import com.nikhil.desktop.ui.components.ArtworkShape
+import com.nikhil.desktop.ui.components.BackIcon
+import com.nikhil.desktop.ui.components.IconButton
+import com.nikhil.desktop.ui.components.NoticeBanner
 import com.nikhil.desktop.ui.components.PillButton
 import com.nikhil.desktop.ui.components.SaveToggleButton
 import com.nikhil.desktop.ui.components.SkeletonAlbumCard
@@ -42,21 +46,35 @@ import com.nikhil.desktop.ui.components.SkeletonGrid
 import com.nikhil.desktop.ui.components.SkeletonSectionHeader
 import com.nikhil.desktop.ui.components.SkeletonTrackList
 import com.nikhil.desktop.ui.components.SkeletonTrackShelf
-import com.nikhil.desktop.ui.components.BackIcon
-import com.nikhil.desktop.ui.components.IconButton
 import com.nikhil.desktop.ui.components.TrackArtwork
 import com.nikhil.desktop.ui.components.TrackRow
 import com.nikhil.desktop.ui.layout.ResponsiveGrid
 import com.nikhil.desktop.ui.layout.contentGridColumns
 import com.nikhil.desktop.ui.theme.VelunePalette
+import com.nikhil.desktop.ui.theme.VeluneSpacing
 import com.nikhil.desktop.ui.theme.VeluneType
 import kotlinx.coroutines.CancellationException
 
+/** Honest subtitle built only from what YouTube Music actually returned. */
+internal fun exploreSummary(content: ExploreContent): String {
+    val parts = buildList {
+        if (content.newReleaseAlbums.isNotEmpty()) {
+            val count = content.newReleaseAlbums.size
+            add("$count new ${if (count == 1) "release" else "releases"}")
+        }
+        if (content.homeSections.isNotEmpty()) {
+            val count = content.homeSections.size
+            add("$count ${if (count == 1) "pick shelf" else "pick shelves"}")
+        }
+    }
+    return parts.joinToString(" · ").ifEmpty { "No new releases or picks returned yet" }
+}
+
 /**
  * Explore screen backed by real YouTube Music discovery endpoints:
- * - New releases (YouTube Music new-release albums)
- * - "From YouTube Music" home shelves (real playlist/song shelves)
- * - Album detail with the album's real track list, Play all and per-track Save.
+ * - New releases (YouTube Music new-release albums), opening the real album track list
+ * - "From YouTube Music" home shelves with the shared track actions
+ * - Album detail with Play all, Save and the shared three-dot action menu
  * Shows loading, empty and retry states; never shows fabricated content.
  */
 @Composable
@@ -65,11 +83,13 @@ fun ExploreScreen(
     windowWidth: Dp,
     currentTrackId: String?,
     playbackState: PlaybackState,
-    savedIds: Set<String>,
+    actions: TrackActionHandlers,
     onPlayTrack: (DesktopTrack, List<DesktopTrack>) -> Unit,
-    onToggleSave: (DesktopTrack) -> Unit,
     initialAlbum: DiscoveryAlbum? = null,
     onConsumeInitialAlbum: () -> Unit = {},
+    onShowLyrics: () -> Unit = {},
+    notice: String? = null,
+    onDismissNotice: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var content by remember { mutableStateOf<ExploreContent?>(null) }
@@ -109,9 +129,7 @@ fun ExploreScreen(
         albumError = null
         albumTracks = emptyList()
         try {
-            val tracks = repository.albumTracks(album.browseId)
-            albumTracks = tracks
-            if (tracks.isEmpty()) albumError = "No tracks were returned for this album."
+            albumTracks = repository.albumTracks(album.browseId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -130,11 +148,13 @@ fun ExploreScreen(
             error = albumError,
             currentTrackId = currentTrackId,
             playbackState = playbackState,
-            savedIds = savedIds,
+            actions = actions,
             onBack = { selectedAlbum = null },
             onRetry = { albumRetryKey++ },
             onPlayTrack = onPlayTrack,
-            onToggleSave = onToggleSave,
+            onShowLyrics = onShowLyrics,
+            notice = notice,
+            onDismissNotice = onDismissNotice,
             modifier = modifier,
         )
         return
@@ -151,7 +171,15 @@ fun ExploreScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(text = "Explore", style = VeluneType.ScreenTitle, color = VelunePalette.OnSurface)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "DISCOVER", style = VeluneType.Badge, color = VelunePalette.Accent)
+                Text(
+                    text = "Explore",
+                    style = VeluneType.ScreenTitle,
+                    color = VelunePalette.OnSurface,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
             PillButton(
                 text = "Refresh",
                 compact = true,
@@ -160,11 +188,18 @@ fun ExploreScreen(
             )
         }
         Text(
-            text = "New releases and picks from YouTube Music",
+            text = content?.let { exploreSummary(it) } ?: "New releases and picks from YouTube Music",
             style = VeluneType.Micro,
             color = VelunePalette.TextTertiary,
             modifier = Modifier.padding(top = 6.dp),
         )
+        if (notice != null) {
+            NoticeBanner(
+                text = notice,
+                onDismiss = onDismissNotice,
+                modifier = Modifier.fillMaxWidth().padding(top = VeluneSpacing.md),
+            )
+        }
 
         val loaded = content
         when {
@@ -185,7 +220,7 @@ fun ExploreScreen(
                 if (loaded.newReleaseAlbums.isNotEmpty()) {
                     SectionHeading(
                         label = "New releases",
-                        subtle = "${loaded.newReleaseAlbums.size} albums",
+                        subtle = "${loaded.newReleaseAlbums.size} ${if (loaded.newReleaseAlbums.size == 1) "album" else "albums"}",
                     )
                     ResponsiveGrid(
                         columns = contentGridColumns(windowWidth),
@@ -208,6 +243,8 @@ fun ExploreScreen(
                         currentTrackId = currentTrackId,
                         playbackState = playbackState,
                         onPlay = { track -> onPlayTrack(track, section.tracks) },
+                        actions = actions,
+                        onShowLyrics = onShowLyrics,
                     )
                 }
             }
@@ -223,11 +260,13 @@ private fun AlbumDetailView(
     error: String?,
     currentTrackId: String?,
     playbackState: PlaybackState,
-    savedIds: Set<String>,
+    actions: TrackActionHandlers,
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onPlayTrack: (DesktopTrack, List<DesktopTrack>) -> Unit,
-    onToggleSave: (DesktopTrack) -> Unit,
+    onShowLyrics: () -> Unit,
+    notice: String?,
+    onDismissNotice: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -249,6 +288,13 @@ private fun AlbumDetailView(
                 modifier = Modifier.padding(start = 6.dp),
             )
         }
+        if (notice != null) {
+            NoticeBanner(
+                text = notice,
+                onDismiss = onDismissNotice,
+                modifier = Modifier.fillMaxWidth().padding(top = VeluneSpacing.md),
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -262,7 +308,7 @@ private fun AlbumDetailView(
                 Text(
                     text = "ALBUM",
                     style = VeluneType.Badge,
-                    color = VelunePalette.TextTertiary,
+                    color = VelunePalette.Accent,
                 )
                 Text(
                     text = album.title,
@@ -315,25 +361,31 @@ private fun AlbumDetailView(
             )
             tracks.isEmpty() -> ExploreEmpty(
                 title = "No tracks in this album",
-                description = "YouTube Music returned no playable tracks for this album.",
+                description = "YouTube Music returned no playable tracks for this album. It may be empty or temporarily unreachable.",
                 actionLabel = "Retry",
                 onAction = onRetry,
             )
             else -> {
-                SectionHeading(label = "Tracks", subtle = "YouTube Music")
+                SectionHeading(label = "Tracks", subtle = "${tracks.size} on YouTube Music")
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     tracks.forEachIndexed { index, track ->
-                        val saved = track.id in savedIds
+                        val isCurrent = track.id == currentTrackId
                         TrackRow(
                             track = track,
                             index = index,
-                            isCurrent = track.id == currentTrackId,
+                            isCurrent = isCurrent,
                             playbackState = playbackState,
                             onPlay = { onPlayTrack(track, tracks) },
                             trailing = {
                                 SaveToggleButton(
-                                    isSaved = saved,
-                                    onToggle = { onToggleSave(track) },
+                                    isSaved = track.id in actions.savedIds,
+                                    onToggle = { actions.onToggleSave(track) },
+                                )
+                                TrackActionsMenu(
+                                    track = track,
+                                    actions = actions,
+                                    isCurrent = isCurrent,
+                                    onShowLyrics = onShowLyrics,
                                 )
                             },
                         )

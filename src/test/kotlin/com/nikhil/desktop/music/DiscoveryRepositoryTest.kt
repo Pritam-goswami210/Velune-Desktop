@@ -24,6 +24,7 @@ class DiscoveryRepositoryTest {
         var releasesFn: () -> List<DiscoveryAlbum> = { emptyList() }
         var homeFn: () -> List<DiscoverySection> = { emptyList() }
         var albumTracksFn: (String) -> List<DesktopTrack> = { emptyList() }
+        var moodsFn: () -> List<String> = { emptyList() }
 
         override suspend fun visitorData(): Result<String> {
             visitorCalls++
@@ -36,6 +37,7 @@ class DiscoveryRepositoryTest {
         override suspend fun newReleaseAlbums(): List<DiscoveryAlbum> = releasesFn()
         override suspend fun homeSections(): List<DiscoverySection> = homeFn()
         override suspend fun albumTracks(browseId: String): List<DesktopTrack> = albumTracksFn(browseId)
+        override suspend fun moodGenres(): List<String> = moodsFn()
     }
 
     private fun repo(gateway: FakeGateway, state: Array<String?> = arrayOf("visitor-1")): DiscoveryRepository {
@@ -162,5 +164,14 @@ class DiscoveryRepositoryTest {
         val gateway = FakeGateway()
         gateway.albumTracksFn = { id -> listOf(track("$id-1"), track("$id-2")) }
         assertEquals(listOf("b1-1", "b1-2"), repo(gateway).albumTracks("b1").map { it.id })
+    }
+
+    @Test
+    fun browseCategoriesTrimDedupeAndDegradeToEmpty() = runBlocking {
+        val gateway = FakeGateway()
+        gateway.moodsFn = { listOf(" Pop ", "pop", "", "Rock", "Jazz") }
+        assertEquals(listOf("Pop", "Rock", "Jazz"), repo(gateway).browseCategories())
+        gateway.moodsFn = { throw IllegalStateException("boom") }
+        assertTrue(repo(gateway).browseCategories().isEmpty())
     }
 }
