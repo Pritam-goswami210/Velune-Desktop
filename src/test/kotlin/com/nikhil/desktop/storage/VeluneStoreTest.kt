@@ -144,6 +144,22 @@ class VeluneStoreTest {
     }
 
     @Test
+    fun playlistRenameReorderAndRemoveSurviveRestart() {
+        val file = tempFile()
+        val store = VeluneStore.open(file)
+        val playlist = store.createPlaylist("Commute", now = 1)
+        store.addTracksToPlaylist(playlist.id, listOf(track("a"), track("b"), track("c")), now = 2)
+        assertTrue(store.movePlaylistTrack(playlist.id, 2, 0, now = 3))
+        assertTrue(store.renamePlaylist(playlist.id, "Evening commute", now = 4))
+        assertTrue(store.removeFromPlaylist(playlist.id, "a", now = 5))
+
+        val reopened = VeluneStore.open(file).data.value.playlists.single()
+        assertEquals("Evening commute", reopened.name)
+        assertEquals(listOf("c", "b"), reopened.trackIds)
+        assertEquals(5, reopened.updatedAt)
+    }
+
+    @Test
     fun historyRecordsFinishesAndSurvivesReopen() {
         val file = tempFile()
         val store = VeluneStore.open(file)

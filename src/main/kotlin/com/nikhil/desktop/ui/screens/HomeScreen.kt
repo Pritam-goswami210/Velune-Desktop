@@ -63,6 +63,7 @@ import com.nikhil.desktop.player.PlaybackState
 import com.nikhil.desktop.player.playGlyphFor
 import com.nikhil.desktop.storage.HistoryEntry
 import com.nikhil.desktop.storage.Playlist
+import com.nikhil.desktop.ui.actions.TrackActionHandlers
 import com.nikhil.desktop.ui.actions.TrackActionsMenu
 import com.nikhil.desktop.ui.components.AlbumCard
 import com.nikhil.desktop.ui.components.ArtistCard
@@ -91,23 +92,6 @@ import kotlinx.coroutines.launch
 import java.time.LocalTime
 
 /**
- * Track-action callbacks shared by Home cards, rows and shelves. Every action maps to an
- * existing service; the three-dot menu is never shown with an unsupported action.
- */
-data class HomeTrackActions(
-    val savedIds: Set<String> = emptySet(),
-    val playlists: List<Playlist> = emptyList(),
-    val onShare: (DesktopTrack) -> Unit = {},
-    val onPlayNext: (DesktopTrack) -> Unit = {},
-    val onAddToQueue: (DesktopTrack) -> Unit = {},
-    val onAddToPlaylist: (playlistId: String, track: DesktopTrack) -> Unit = { _, _ -> },
-    val onCreatePlaylistWithTrack: (name: String, track: DesktopTrack) -> Unit = { _, _ -> },
-    val onToggleSave: (DesktopTrack) -> Unit = {},
-    val onViewAlbum: (DesktopTrack) -> Unit = {},
-    val onPlayArtist: (DesktopTrack) -> Unit = {},
-)
-
-/**
  * Home screen.
  * Fresh installs: welcome hero, search/discovery entry points, real shortcuts, real YouTube
  * Music home shelves ("Discover something new") and new-release albums.
@@ -128,7 +112,7 @@ fun HomeScreen(
     feed: HomeFeed = HomeFeed(),
     currentTrackId: String? = null,
     playbackState: PlaybackState = PlaybackState.Idle,
-    actions: HomeTrackActions = HomeTrackActions(),
+    actions: TrackActionHandlers = TrackActionHandlers(),
     onPlayTrack: (DesktopTrack, List<DesktopTrack>) -> Unit,
     onSearchFocus: () -> Unit = {},
     onOpenExplore: () -> Unit = {},
@@ -312,7 +296,7 @@ fun HomeScreen(
 @Composable
 private fun HomeActionsMenu(
     track: DesktopTrack,
-    actions: HomeTrackActions,
+    actions: TrackActionHandlers,
     isCurrent: Boolean,
     onShowLyrics: () -> Unit,
     modifier: Modifier = Modifier,
@@ -320,21 +304,11 @@ private fun HomeActionsMenu(
 ) {
     TrackActionsMenu(
         track = track,
+        actions = actions,
+        isCurrent = isCurrent,
+        onShowLyrics = onShowLyrics,
         modifier = modifier,
-        isSaved = track.id in actions.savedIds,
-        playlists = actions.playlists,
-        onShare = actions.onShare,
-        onPlayNext = actions.onPlayNext,
-        onAddToQueue = actions.onAddToQueue,
-        onAddToPlaylist = actions.onAddToPlaylist,
-        onCreatePlaylistWithTrack = actions.onCreatePlaylistWithTrack,
-        onToggleSave = actions.onToggleSave,
-        onViewAlbum = actions.onViewAlbum,
-        onPlayArtist = actions.onPlayArtist,
-        onShowLyrics = { onShowLyrics() },
-        iconSize = 16.dp,
         buttonSize = if (compact) 32.dp else 28.dp,
-        showLyricsAction = isCurrent,
     )
 }
 
@@ -345,7 +319,7 @@ private fun PersonalizedSections(
     feed: HomeFeed,
     currentTrackId: String?,
     playbackState: PlaybackState,
-    actions: HomeTrackActions,
+    actions: TrackActionHandlers,
     onPlayTrack: (DesktopTrack, List<DesktopTrack>) -> Unit,
     onOpenAlbum: (DiscoveryAlbum) -> Unit,
     onPlayArtist: (DiscoveryArtist) -> Unit,
@@ -506,7 +480,7 @@ private fun FreshHome(
     onShowLyrics: () -> Unit,
     currentTrackId: String?,
     playbackState: PlaybackState,
-    actions: HomeTrackActions,
+    actions: TrackActionHandlers,
 ) {
     Text(
         text = "Welcome to Velune".uppercase(),
@@ -715,7 +689,7 @@ internal fun TrackShelf(
     playbackState: PlaybackState,
     onPlay: (DesktopTrack) -> Unit,
     modifier: Modifier = Modifier,
-    actions: HomeTrackActions? = null,
+    actions: TrackActionHandlers? = null,
     onShowLyrics: () -> Unit = {},
 ) {
     ShelfScroller(modifier = modifier) {
@@ -806,7 +780,7 @@ fun HomeTrackCard(
     modifier: Modifier = Modifier,
     caption: String? = null,
     playbackState: PlaybackState = PlaybackState.Idle,
-    actions: HomeTrackActions? = null,
+    actions: TrackActionHandlers? = null,
     showLyrics: Boolean = isCurrent,
     onShowLyrics: () -> Unit = {},
 ) {

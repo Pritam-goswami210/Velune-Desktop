@@ -49,6 +49,7 @@ import com.nikhil.desktop.settings.SettingsStore
 import com.nikhil.desktop.storage.VelunePaths
 import com.nikhil.desktop.storage.VeluneStore
 import com.nikhil.desktop.ui.components.PillButton
+import com.nikhil.desktop.ui.components.SaveToggleButton
 import com.nikhil.desktop.ui.components.SearchField
 import com.nikhil.desktop.ui.components.ShimmerHost
 import com.nikhil.desktop.ui.components.SkeletonGrid
@@ -64,9 +65,9 @@ import com.nikhil.desktop.ui.screens.DesktopTrackCard
 import com.nikhil.desktop.ui.screens.EmptyState
 import com.nikhil.desktop.ui.screens.ExploreScreen
 import com.nikhil.desktop.ui.screens.HistoryScreen
+import com.nikhil.desktop.ui.actions.TrackActionHandlers
 import com.nikhil.desktop.ui.actions.copyTrackLink
 import com.nikhil.desktop.ui.screens.HomeScreen
-import com.nikhil.desktop.ui.screens.HomeTrackActions
 import com.nikhil.desktop.ui.screens.LibraryScreen
 import com.nikhil.desktop.ui.screens.LyricsScreen
 import com.nikhil.desktop.ui.screens.NowPlayingScreen
@@ -208,6 +209,7 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
             homeFeedController.refresh(tasteProfile)
         }
         var exploreAlbumRequest by remember { mutableStateOf<DiscoveryAlbum?>(null) }
+        var requestedPlaylistId by remember { mutableStateOf<String?>(null) }
         var discoveryNotice by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(discoveryNotice) {
             if (discoveryNotice != null) {
@@ -256,6 +258,80 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
             val recentEntries = remember(libraryData.history, libraryData.tracks, libraryData.nextId) {
                 store.recentHistory(12)
             }
+            val shuffleAndPlay: (List<DesktopTrack>) -> Unit = { list ->
+                if (list.isNotEmpty()) {
+                    queueManager.setShuffleEnabled(true)
+                    settingsStore.update { it.copy(shuffleEnabled = true) }
+                    queueManager.setQueue(list, list.indices.random())
+                    coordinator.playCurrent()
+                }
+            }
+            val trackActions = TrackActionHandlers(
+                savedIds = savedIds,
+                playlists = libraryData.playlists,
+                onShare = { t ->
+                    discoveryNotice = copyTrackLink(t).fold(
+                        onSuccess = { url -> "Link copied to clipboard: $url" },
+                        onFailure = { "Couldn't copy link to clipboard." },
+                    )
+                },
+                onPlayNext = { t ->
+                    queueManager.playNext(listOf(t))
+                    discoveryNotice = "“${t.title}” will play next."
+                },
+                onAddToQueue = { t ->
+                    queueManager.addTrack(t)
+                    discoveryNotice = "Added “${t.title}” to the queue."
+                },
+                onAddToPlaylist = { playlistId, t ->
+                    val name = libraryData.playlists.firstOrNull { it.id == playlistId }?.name ?: "playlist"
+                    val added = store.addToPlaylist(playlistId, t)
+                    discoveryNotice = if (added) "Added “${t.title}” to $name." else "“${t.title}” is already in $name."
+                },
+                onCreatePlaylistWithTrack = { name, t ->
+                    runCatching { store.createPlaylist(name) }
+                        .onSuccess { playlist ->
+                            store.addToPlaylist(playlist.id, t)
+                            discoveryNotice = "Created playlist “${playlist.name}” with “${t.title}”."
+                        }
+                        .onFailure { discoveryNotice = it.message ?: "Couldn't create playlist." }
+                },
+                onToggleSave = { t ->
+                    val savedNow = store.toggleTrackSaved(t)
+                    discoveryNotice = if (savedNow) "Saved “${t.title}”." else "Removed “${t.title}” from saved."
+                },
+                onViewAlbum = { track ->
+                    val album = track.album
+                    if (album == null) {
+                        discoveryNotice = "This track has no album information."
+                    } else {
+                        exploreAlbumRequest = DiscoveryAlbum(
+                            browseId = album.id,
+                            title = album.title,
+                            artistName = track.artists.firstOrNull()?.name,
+                            thumbnailUrl = track.thumbnailUrl,
+                        )
+                        selectedDestination = DesktopDestination.Explore
+                    }
+                },
+                onPlayArtist = { track ->
+                    val name = track.artists.firstOrNull()?.name?.trim()
+                    if (name.isNullOrEmpty()) {
+                        discoveryNotice = "No artist information for this track."
+                    } else {
+                        scope.launch {
+                            val tracks = discoveryRepository.artistTopTracks(name)
+                            if (tracks.isNotEmpty()) {
+                                discoveryNotice = null
+                                coordinator.playTrack(tracks.first(), tracks)
+                            } else {
+                                discoveryNotice = "No songs found for $name."
+                            }
+                        }
+                    }
+                },
+                onNotice = { discoveryNotice = it },
+            )
 
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -264,6 +340,7 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                         selected = selectedDestination,
                         onSelect = { destination ->
                             selectedDestination = destination
+                            requestedPlaylistId = null
                             // Leaving search via the sidebar clears the query and cancels requests.
                             searchController.clear()
                             discoveryNotice = null
@@ -352,71 +429,7 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                         feed = homeFeed,
                                         currentTrackId = activeTrackId,
                                         playbackState = playbackState,
-                                        actions = HomeTrackActions(
-                                            savedIds = savedIds,
-                                            playlists = libraryData.playlists,
-                                            onShare = { t ->
-                                                discoveryNotice = copyTrackLink(t).fold(
-                                                    onSuccess = { url -> "Link copied to clipboard: $url" },
-                                                    onFailure = { "Couldn't copy link to clipboard." },
-                                                )
-                                            },
-                                            onPlayNext = { t ->
-                                                queueManager.playNext(listOf(t))
-                                                discoveryNotice = "“${t.title}” will play next."
-                                            },
-                                            onAddToQueue = { t ->
-                                                queueManager.addTrack(t)
-                                                discoveryNotice = "Added “${t.title}” to the queue."
-                                            },
-                                            onAddToPlaylist = { playlistId, t ->
-                                                val name = libraryData.playlists.firstOrNull { it.id == playlistId }?.name ?: "playlist"
-                                                val added = store.addToPlaylist(playlistId, t)
-                                                discoveryNotice = if (added) "Added “${t.title}” to $name." else "“${t.title}” is already in $name."
-                                            },
-                                            onCreatePlaylistWithTrack = { name, t ->
-                                                runCatching { store.createPlaylist(name) }
-                                                    .onSuccess { playlist ->
-                                                        store.addToPlaylist(playlist.id, t)
-                                                        discoveryNotice = "Created playlist “${playlist.name}” with “${t.title}”."
-                                                    }
-                                                    .onFailure { discoveryNotice = it.message ?: "Couldn't create playlist." }
-                                            },
-                                            onToggleSave = { t ->
-                                                val savedNow = store.toggleTrackSaved(t)
-                                                discoveryNotice = if (savedNow) "Saved “${t.title}”." else "Removed “${t.title}” from saved."
-                                            },
-                                            onViewAlbum = { track ->
-                                                val album = track.album
-                                                if (album == null) {
-                                                    discoveryNotice = "This track has no album information."
-                                                } else {
-                                                    exploreAlbumRequest = DiscoveryAlbum(
-                                                        browseId = album.id,
-                                                        title = album.title,
-                                                        artistName = track.artists.firstOrNull()?.name,
-                                                        thumbnailUrl = track.thumbnailUrl,
-                                                    )
-                                                    selectedDestination = DesktopDestination.Explore
-                                                }
-                                            },
-                                            onPlayArtist = { track ->
-                                                val name = track.artists.firstOrNull()?.name?.trim()
-                                                if (name.isNullOrEmpty()) {
-                                                    discoveryNotice = "No artist information for this track."
-                                                } else {
-                                                    scope.launch {
-                                                        val tracks = discoveryRepository.artistTopTracks(name)
-                                                        if (tracks.isNotEmpty()) {
-                                                            discoveryNotice = null
-                                                            coordinator.playTrack(tracks.first(), tracks)
-                                                        } else {
-                                                            discoveryNotice = "No songs found for $name."
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                        ),
+                                        actions = trackActions,
                                         onShowLyrics = { activeOverlay = DesktopDestination.Lyrics },
                                         onPlayTrack = { track, context -> coordinator.playTrack(track, context) },
                                         onSearchFocus = { searchFocusRequester.requestFocus() },
@@ -457,18 +470,35 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                         windowWidth = windowWidth,
                                         data = libraryData,
                                         store = store,
+                                        actions = trackActions,
                                         currentTrackId = activeTrackId,
                                         playbackState = playbackState,
                                         onPlayTrack = { track, context -> coordinator.playTrack(track, context) },
                                         onPlayList = { list -> list.firstOrNull()?.let { coordinator.playTrack(it, list) } },
+                                        onOpenPlaylists = { selectedDestination = DesktopDestination.Playlists },
+                                        onOpenPlaylist = { id ->
+                                            requestedPlaylistId = id
+                                            selectedDestination = DesktopDestination.Playlists
+                                        },
+                                        onShowLyrics = { activeOverlay = DesktopDestination.Lyrics },
+                                        notice = discoveryNotice,
+                                        onDismissNotice = { discoveryNotice = null },
                                     )
                                     key == DesktopDestination.Playlists.id -> PlaylistsScreen(
+                                        windowWidth = windowWidth,
                                         store = store,
                                         queueTracks = queue,
+                                        actions = trackActions,
                                         currentTrackId = activeTrackId,
                                         playbackState = playbackState,
                                         onPlayTrack = { track, context -> coordinator.playTrack(track, context) },
                                         onPlayList = { list -> list.firstOrNull()?.let { coordinator.playTrack(it, list) } },
+                                        onShuffleList = shuffleAndPlay,
+                                        onShowLyrics = { activeOverlay = DesktopDestination.Lyrics },
+                                        notice = discoveryNotice,
+                                        onDismissNotice = { discoveryNotice = null },
+                                        initialPlaylistId = requestedPlaylistId,
+                                        onConsumeInitialPlaylist = { requestedPlaylistId = null },
                                     )
                                     key == DesktopDestination.History.id -> HistoryScreen(
                                         store = store,
@@ -737,11 +767,9 @@ private fun SearchResultsScreen(
                             playbackState = playbackState,
                             onPlay = { onPlayTrack(track, results.tracks) },
                             actions = {
-                                PillButton(
-                                    text = if (saved) "Saved" else "Save",
-                                    compact = true,
-                                    primary = !saved,
-                                    onClick = { onToggleSave(track) },
+                                SaveToggleButton(
+                                    isSaved = saved,
+                                    onToggle = { onToggleSave(track) },
                                 )
                             },
                         )

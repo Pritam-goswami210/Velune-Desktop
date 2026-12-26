@@ -1,8 +1,8 @@
 package com.nikhil.desktop.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,143 +28,179 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nikhil.desktop.model.DesktopTrack
 import com.nikhil.desktop.player.PlaybackState
 import com.nikhil.desktop.storage.LibraryData
 import com.nikhil.desktop.storage.VeluneStore
+import com.nikhil.desktop.ui.actions.TrackActionHandlers
+import com.nikhil.desktop.ui.actions.TrackActionsMenu
+import com.nikhil.desktop.ui.components.NoticeBanner
 import com.nikhil.desktop.ui.components.PillButton
 import com.nikhil.desktop.ui.components.PillShape
+import com.nikhil.desktop.ui.components.PlaylistCard
+import com.nikhil.desktop.ui.components.SaveToggleButton
+import com.nikhil.desktop.ui.components.TrackRow
 import com.nikhil.desktop.ui.components.focusedRing
 import com.nikhil.desktop.ui.layout.ResponsiveGrid
-import com.nikhil.desktop.ui.layout.columnsFor
+import com.nikhil.desktop.ui.layout.contentGridColumns
 import com.nikhil.desktop.ui.theme.VelunePalette
 import com.nikhil.desktop.ui.theme.VeluneType
 
 /**
- * Library screen (plan §3.2): Songs / Albums / Artists / Playlists tabs backed by the
- * persistent [VeluneStore]. Shows the shared empty state when a tab has no entries.
+ * Library (saved songs + local playlists). Only real, locally persisted collections are
+ * shown: albums/artists are omitted because no UI can save or follow them. Saved songs use
+ * the shared track row and action menu; playlists use the shared collage card.
  */
 @Composable
 fun LibraryScreen(
     windowWidth: Dp,
     data: LibraryData,
     store: VeluneStore,
+    actions: TrackActionHandlers,
     currentTrackId: String?,
     onPlayTrack: (DesktopTrack, List<DesktopTrack>) -> Unit,
     onPlayList: (List<DesktopTrack>) -> Unit,
+    onOpenPlaylists: () -> Unit,
+    onOpenPlaylist: (String) -> Unit,
+    onShowLyrics: () -> Unit,
+    notice: String?,
+    onDismissNotice: () -> Unit,
     playbackState: PlaybackState = PlaybackState.Idle,
     modifier: Modifier = Modifier,
 ) {
-    // Albums/Artists tabs were removed: nothing in the UI can save albums or follow artists,
-    // so those tabs could never populate. Songs and Playlists are fully functional.
-    val tabs = listOf("Songs", "Playlists")
-    var selectedTab by remember { mutableStateOf(tabs.first()) }
+    val tabs = libraryTabsFor(data)
+    var selectedTabIndex by remember { mutableStateOf(0) }
+    val savedSongs = remember(data.savedTracks, data.tracks) { savedSongsForLibrary(data) }
+    val playlists = remember(data.playlists) { playlistsNewestFirst(data) }
 
-    val savedSongs = remember(data.savedTracks, data.tracks) {
-        data.savedTracks.asReversed().mapNotNull { data.tracks[it.trackId] }
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 24.dp, top = 14.dp, end = 24.dp, bottom = 24.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, top = 14.dp, end = 24.dp, bottom = 24.dp),
         ) {
-            Text(text = "Library", style = VeluneType.ScreenTitle, color = VelunePalette.OnSurface)
-            if (selectedTab == "Songs" && savedSongs.isNotEmpty()) {
-                PillButton(
-                    text = "Play all",
-                    onClick = { onPlayList(savedSongs) },
-                    primary = true,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                    Text(text = "Library", style = VeluneType.ScreenTitle, color = VelunePalette.OnSurface)
+                    Text(
+                        text = "${savedSongs.size} saved songs · ${playlists.size} playlists on this device",
+                        style = VeluneType.Small,
+                        color = VelunePalette.TextSecondary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                when {
+                    selectedTabIndex == 0 && savedSongs.isNotEmpty() -> PillButton(
+                        text = "Play all",
+                        onClick = { onPlayList(savedSongs) },
+                        primary = true,
+                    )
+                    selectedTabIndex == 1 && playlists.isNotEmpty() -> PillButton(
+                        text = "Open playlists",
+                        onClick = onOpenPlaylists,
+                    )
+                }
             }
-        }
-        Row(
-            modifier = Modifier.padding(top = 10.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            tabs.forEach { tab ->
-                LibraryTab(tab = tab, isSelected = tab == selectedTab, onSelect = { selectedTab = tab })
+            Row(
+                modifier = Modifier.padding(top = 16.dp, bottom = 22.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                tabs.forEachIndexed { index, tab ->
+                    LibraryTab(
+                        tab = tab,
+                        isSelected = index == selectedTabIndex,
+                        onSelect = { selectedTabIndex = index },
+                    )
+                }
             }
-        }
 
-        when (selectedTab) {
-            "Songs" -> {
+            if (selectedTabIndex == 0) {
                 if (savedSongs.isEmpty()) {
                     LibraryEmpty(
                         title = "Your library is quiet",
-                        description = "Save a song from search results or history and it appears here.",
+                        description = "Save a song from search, Home, or any track's three-dot menu and it appears here.",
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        savedSongs.forEach { track ->
+                            val album = track.album?.title?.takeIf { it.isNotBlank() }
+                            TrackRow(
+                                track = track,
+                                isCurrent = track.id == currentTrackId,
+                                playbackState = playbackState,
+                                onPlay = { onPlayTrack(track, savedSongs) },
+                                caption = album,
+                                trailing = {
+                                    SaveToggleButton(
+                                        isSaved = true,
+                                        onToggle = {
+                                            if (store.removeTrack(track.id)) {
+                                                actions.onNotice("Removed “${track.title}” from saved.")
+                                            }
+                                        },
+                                    )
+                                    TrackActionsMenu(
+                                        track = track,
+                                        actions = actions,
+                                        isCurrent = track.id == currentTrackId,
+                                        onShowLyrics = onShowLyrics,
+                                        buttonSize = 32.dp,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            } else {
+                if (playlists.isEmpty()) {
+                    LibraryEmpty(
+                        title = "No playlists yet",
+                        description = "Open Playlists to create one, then add tracks from your queue, saved songs, or any three-dot menu.",
                     )
                 } else {
                     ResponsiveGrid(
-                        columns = columnsFor(windowWidth),
-                        itemCount = savedSongs.size,
+                        columns = contentGridColumns(windowWidth),
+                        itemCount = playlists.size,
                     ) { index ->
-                        val track = savedSongs[index]
-                        DesktopTrackCard(
-                            track = track,
-                            isCurrent = track.id == currentTrackId,
-                            playbackState = playbackState,
-                            onPlay = { onPlayTrack(track, savedSongs) },
-                            actions = {
-                                PillButton(
-                                    text = "Remove",
-                                    compact = true,
-                                    onClick = { store.removeTrack(track.id) },
-                                )
-                            },
+                        val playlist = playlists[index]
+                        val tracks = playlistTracksFor(playlist, data)
+                        PlaylistCard(
+                            playlist = playlist,
+                            tracks = tracks,
+                            store = store,
+                            onOpen = { onOpenPlaylist(playlist.id) },
+                            onPlay = { if (tracks.isNotEmpty()) onPlayList(tracks) },
+                            onNotice = actions.onNotice,
                         )
                     }
                 }
             }
-            else -> {
-                val playlists = data.playlists
-                if (playlists.isEmpty()) {
-                    LibraryEmpty(
-                        title = "No playlists yet",
-                        description = "Create a playlist on the Playlists screen, then add tracks from your queue or library.",
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        playlists.asReversed().forEach { playlist ->
-                            val tracks = playlist.trackIds.mapNotNull { data.tracks[it] }
-                            LibraryRow(
-                                title = playlist.name,
-                                subtitle = "${playlist.trackIds.size} ${if (playlist.trackIds.size == 1) "track" else "tracks"}",
-                            ) {
-                                PillButton(
-                                    text = "Play",
-                                    compact = true,
-                                    primary = true,
-                                    enabled = tracks.isNotEmpty(),
-                                    onClick = { onPlayList(tracks) },
-                                )
-                                PillButton(
-                                    text = "Delete",
-                                    compact = true,
-                                    onClick = { store.deletePlaylist(playlist.id) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        }
+
+        if (notice != null) {
+            NoticeBanner(
+                text = notice,
+                onDismiss = onDismissNotice,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+                    .widthIn(max = 560.dp),
+            )
         }
     }
 }
@@ -180,49 +217,12 @@ private fun LibraryEmpty(title: String, description: String) {
     }
 }
 
-@Composable
-private fun LibraryRow(
-    title: String,
-    subtitle: String,
-    actions: @Composable () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(VelunePalette.SurfaceMid, RoundedCornerShape(10.dp))
-            .border(1.dp, VelunePalette.BorderSoft, RoundedCornerShape(10.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
-            Text(
-                text = title,
-                style = VeluneType.BodyBold,
-                color = VelunePalette.OnSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = VeluneType.Small,
-                color = VelunePalette.TextSecondary,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            actions()
-        }
-    }
-}
-
 /**
- * Library tab pill (localhost .tab): 13/600, --border-soft outline, volt fill when active,
- * --hover surface on hover. Instant state swaps — no ported CSS transitions.
+ * Library tab pill with a real count: active tab uses field + ink, idle tabs stay outlined.
  */
 @Composable
 private fun LibraryTab(
-    tab: String,
+    tab: LibraryTab,
     isSelected: Boolean,
     onSelect: () -> Unit,
 ) {
@@ -235,6 +235,7 @@ private fun LibraryTab(
         hovered -> VelunePalette.Border
         else -> VelunePalette.BorderSoft
     }
+    val label = "${tab.label} · ${tab.count}"
 
     Box(
         modifier = Modifier
@@ -252,11 +253,11 @@ private fun LibraryTab(
             .onFocusChanged { focused = it.isFocused }
             .clickable(interactionSource = interactionSource, indication = null, onClick = onSelect)
             .padding(horizontal = 18.dp, vertical = 10.dp)
-            .semantics {},
+            .semantics { contentDescription = "Library tab: $label" },
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = tab,
+            text = label,
             style = if (isSelected) VeluneType.Tab.copy(fontWeight = FontWeight.Bold) else VeluneType.Tab,
             color = if (isSelected) VelunePalette.OnAccent else VelunePalette.TextSecondary,
         )

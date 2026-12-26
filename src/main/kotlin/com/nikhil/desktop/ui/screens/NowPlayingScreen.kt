@@ -82,6 +82,7 @@ import com.nikhil.desktop.ui.components.PillShape
 import com.nikhil.desktop.ui.components.PrevIcon
 import com.nikhil.desktop.ui.components.QueueIcon
 import com.nikhil.desktop.ui.components.RepeatIcon
+import com.nikhil.desktop.ui.components.SaveToggleButton
 import com.nikhil.desktop.ui.components.ShareIcon
 import com.nikhil.desktop.ui.components.ShuffleIcon
 import com.nikhil.desktop.ui.components.TrackArtwork
@@ -473,11 +474,11 @@ private fun TrackIdentity(
             )
         }
         Row(modifier = Modifier.padding(top = if (compact) VeluneSpacing.sm else VeluneSpacing.md)) {
-            PillButton(
-                text = if (isSaved) "Saved" else "Save",
-                compact = true,
-                primary = !isSaved,
-                onClick = onToggleSave,
+            SaveToggleButton(
+                isSaved = isSaved,
+                onToggle = onToggleSave,
+                size = if (compact) 34.dp else 40.dp,
+                iconSize = if (compact) 16.dp else 18.dp,
             )
         }
     }

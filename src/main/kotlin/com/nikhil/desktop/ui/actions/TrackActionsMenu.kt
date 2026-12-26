@@ -228,6 +228,40 @@ fun TrackActionsMenu(
     }
 }
 
+/**
+ * Shared overload wired to [TrackActionHandlers]. Lyrics are only offered for the loaded
+ * track because the Lyrics overlay follows the player's current track.
+ */
+@Composable
+fun TrackActionsMenu(
+    track: DesktopTrack,
+    actions: TrackActionHandlers,
+    isCurrent: Boolean,
+    onShowLyrics: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 16.dp,
+    buttonSize: Dp = 32.dp,
+) {
+    TrackActionsMenu(
+        track = track,
+        modifier = modifier,
+        isSaved = track.id in actions.savedIds,
+        playlists = actions.playlists,
+        onShare = actions.onShare,
+        onPlayNext = actions.onPlayNext,
+        onAddToQueue = actions.onAddToQueue,
+        onAddToPlaylist = actions.onAddToPlaylist,
+        onCreatePlaylistWithTrack = actions.onCreatePlaylistWithTrack,
+        onToggleSave = actions.onToggleSave,
+        onViewAlbum = actions.onViewAlbum,
+        onPlayArtist = actions.onPlayArtist,
+        onShowLyrics = { onShowLyrics() },
+        iconSize = iconSize,
+        buttonSize = buttonSize,
+        showLyricsAction = isCurrent,
+    )
+}
+
 /** Validation shared by the new-playlist dialog; mirrors VeluneStore.createPlaylist rules. */
 internal fun playlistNameError(name: String): String? {
     val clean = name.trim()

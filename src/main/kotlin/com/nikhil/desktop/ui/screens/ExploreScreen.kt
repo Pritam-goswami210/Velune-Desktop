@@ -36,6 +36,7 @@ import com.nikhil.desktop.player.PlaybackState
 import com.nikhil.desktop.ui.components.AlbumCard
 import com.nikhil.desktop.ui.components.ArtworkShape
 import com.nikhil.desktop.ui.components.PillButton
+import com.nikhil.desktop.ui.components.SaveToggleButton
 import com.nikhil.desktop.ui.components.SkeletonAlbumCard
 import com.nikhil.desktop.ui.components.SkeletonGrid
 import com.nikhil.desktop.ui.components.SkeletonSectionHeader
@@ -330,11 +331,9 @@ private fun AlbumDetailView(
                             playbackState = playbackState,
                             onPlay = { onPlayTrack(track, tracks) },
                             trailing = {
-                                PillButton(
-                                    text = if (saved) "Saved" else "Save",
-                                    compact = true,
-                                    primary = !saved,
-                                    onClick = { onToggleSave(track) },
+                                SaveToggleButton(
+                                    isSaved = saved,
+                                    onToggle = { onToggleSave(track) },
                                 )
                             },
                         )
