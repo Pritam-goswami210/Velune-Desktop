@@ -199,7 +199,6 @@ fun ExploreScreen(
                         currentTrackId = currentTrackId,
                         playbackState = playbackState,
                         onPlay = { track -> onPlayTrack(track, section.tracks) },
-                        contentPadding = PaddingValues(horizontal = 44.dp),
                     )
                 }
             }

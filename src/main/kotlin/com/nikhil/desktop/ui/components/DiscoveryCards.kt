@@ -7,6 +7,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -53,6 +54,7 @@ fun AlbumCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
     val subtitle = album.artistName?.takeIf { it.isNotBlank() }
         ?: album.year?.toString()
@@ -60,6 +62,7 @@ fun AlbumCard(
 
     Column(
         modifier = modifier
+            .hoverScale(interactionSource)
             .hoverable(interactionSource)
             .focusable(interactionSource = interactionSource)
             .onFocusChanged { focused = it.isFocused }
@@ -83,6 +86,9 @@ fun AlbumCard(
                 shape = ArtworkShape,
                 modifier = Modifier.matchParentSize(),
             )
+            if (pressed) {
+                Box(Modifier.matchParentSize().background(VelunePalette.Background.copy(alpha = 0.25f), ArtworkShape))
+            }
             if (hovered || focused) {
                 Box(Modifier.matchParentSize().border(VeluneSizing.focusRing, VelunePalette.Accent, ArtworkShape))
             }
@@ -128,10 +134,12 @@ fun ArtistCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
+            .hoverScale(interactionSource)
             .hoverable(interactionSource)
             .focusable(interactionSource = interactionSource)
             .onFocusChanged { focused = it.isFocused }
@@ -157,6 +165,9 @@ fun ArtistCard(
                 shape = CircleShape,
                 modifier = Modifier.matchParentSize(),
             )
+            if (pressed) {
+                Box(Modifier.matchParentSize().background(VelunePalette.Background.copy(alpha = 0.25f), CircleShape))
+            }
             if (hovered || focused) {
                 Box(Modifier.matchParentSize().border(VeluneSizing.focusRing, VelunePalette.Accent, CircleShape))
             }
@@ -194,6 +205,7 @@ fun PlayCircleButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
     val loading = glyph == PlayGlyph.LOADING
     val enabled = !loading
@@ -203,6 +215,7 @@ fun PlayCircleButton(
             .size(size)
             .background(
                 color = when {
+                    pressed && enabled -> VelunePalette.AccentPressed
                     hovered && enabled -> VelunePalette.AccentHover
                     else -> VelunePalette.Accent
                 },

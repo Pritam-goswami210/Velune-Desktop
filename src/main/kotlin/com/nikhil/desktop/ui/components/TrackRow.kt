@@ -64,6 +64,7 @@ fun TrackRow(
 
     Row(
         modifier = modifier
+            .then(if (scaleOnHover) Modifier.hoverScale(interactionSource, scale = HoverScaleRow) else Modifier)
             .fillMaxWidth()
             .background(
                 color = if (hovered) VelunePalette.SurfaceElev else VelunePalette.SurfaceMid,
@@ -77,7 +78,6 @@ fun TrackRow(
             .hoverable(interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onPlay)
             .padding(horizontal = 14.dp, vertical = VeluneSpacing.sm)
-            .then(if (scaleOnHover) Modifier.hoverScale(interactionSource) else Modifier)
             .semantics { contentDescription = label },
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -76,6 +76,7 @@ import com.nikhil.desktop.ui.components.IconButton
 import com.nikhil.desktop.ui.components.LyricsIcon
 import com.nikhil.desktop.ui.components.MoonIcon
 import com.nikhil.desktop.ui.components.NextIcon
+import com.nikhil.desktop.ui.components.NoticeBanner
 import com.nikhil.desktop.ui.components.PillButton
 import com.nikhil.desktop.ui.components.PillShape
 import com.nikhil.desktop.ui.components.PrevIcon
@@ -940,37 +941,6 @@ private fun SleepTimerStatus(
             onClick = onCancel,
             size = 30.dp,
             modifier = Modifier.padding(start = 2.dp),
-        )
-    }
-}
-
-@Composable
-private fun NoticeBanner(
-    text: String,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(VeluneRadius.panel)
-    Row(
-        modifier = modifier
-            .background(VelunePalette.SurfaceMid, shape)
-            .border(VeluneSizing.border, VelunePalette.BorderSoft, shape)
-            .padding(start = VeluneSpacing.lg, end = 6.dp, top = VeluneSpacing.xs, bottom = VeluneSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text,
-            style = VeluneType.Small,
-            color = VelunePalette.OnSurface,
-            modifier = Modifier
-                .weight(1f)
-                .padding(vertical = 6.dp),
-        )
-        IconButton(
-            icon = { CloseIcon(it, 16.dp) },
-            label = "Dismiss",
-            onClick = onDismiss,
-            size = 32.dp,
         )
     }
 }

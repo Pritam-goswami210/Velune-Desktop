@@ -62,7 +62,9 @@ import com.nikhil.desktop.ui.screens.DesktopTrackCard
 import com.nikhil.desktop.ui.screens.EmptyState
 import com.nikhil.desktop.ui.screens.ExploreScreen
 import com.nikhil.desktop.ui.screens.HistoryScreen
+import com.nikhil.desktop.ui.actions.copyTrackLink
 import com.nikhil.desktop.ui.screens.HomeScreen
+import com.nikhil.desktop.ui.screens.HomeTrackActions
 import com.nikhil.desktop.ui.screens.LibraryScreen
 import com.nikhil.desktop.ui.screens.LyricsScreen
 import com.nikhil.desktop.ui.screens.NowPlayingScreen
@@ -347,6 +349,72 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                         feed = homeFeed,
                                         currentTrackId = activeTrackId,
                                         playbackState = playbackState,
+                                        actions = HomeTrackActions(
+                                            savedIds = savedIds,
+                                            playlists = libraryData.playlists,
+                                            onShare = { t ->
+                                                discoveryNotice = copyTrackLink(t).fold(
+                                                    onSuccess = { url -> "Link copied to clipboard: $url" },
+                                                    onFailure = { "Couldn't copy link to clipboard." },
+                                                )
+                                            },
+                                            onPlayNext = { t ->
+                                                queueManager.playNext(listOf(t))
+                                                discoveryNotice = "“${t.title}” will play next."
+                                            },
+                                            onAddToQueue = { t ->
+                                                queueManager.addTrack(t)
+                                                discoveryNotice = "Added “${t.title}” to the queue."
+                                            },
+                                            onAddToPlaylist = { playlistId, t ->
+                                                val name = libraryData.playlists.firstOrNull { it.id == playlistId }?.name ?: "playlist"
+                                                val added = store.addToPlaylist(playlistId, t)
+                                                discoveryNotice = if (added) "Added “${t.title}” to $name." else "“${t.title}” is already in $name."
+                                            },
+                                            onCreatePlaylistWithTrack = { name, t ->
+                                                runCatching { store.createPlaylist(name) }
+                                                    .onSuccess { playlist ->
+                                                        store.addToPlaylist(playlist.id, t)
+                                                        discoveryNotice = "Created playlist “${playlist.name}” with “${t.title}”."
+                                                    }
+                                                    .onFailure { discoveryNotice = it.message ?: "Couldn't create playlist." }
+                                            },
+                                            onToggleSave = { t ->
+                                                val savedNow = store.toggleTrackSaved(t)
+                                                discoveryNotice = if (savedNow) "Saved “${t.title}”." else "Removed “${t.title}” from saved."
+                                            },
+                                            onViewAlbum = { track ->
+                                                val album = track.album
+                                                if (album == null) {
+                                                    discoveryNotice = "This track has no album information."
+                                                } else {
+                                                    exploreAlbumRequest = DiscoveryAlbum(
+                                                        browseId = album.id,
+                                                        title = album.title,
+                                                        artistName = track.artists.firstOrNull()?.name,
+                                                        thumbnailUrl = track.thumbnailUrl,
+                                                    )
+                                                    selectedDestination = DesktopDestination.Explore
+                                                }
+                                            },
+                                            onPlayArtist = { track ->
+                                                val name = track.artists.firstOrNull()?.name?.trim()
+                                                if (name.isNullOrEmpty()) {
+                                                    discoveryNotice = "No artist information for this track."
+                                                } else {
+                                                    scope.launch {
+                                                        val tracks = discoveryRepository.artistTopTracks(name)
+                                                        if (tracks.isNotEmpty()) {
+                                                            discoveryNotice = null
+                                                            coordinator.playTrack(tracks.first(), tracks)
+                                                        } else {
+                                                            discoveryNotice = "No songs found for $name."
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                        ),
+                                        onShowLyrics = { activeOverlay = DesktopDestination.Lyrics },
                                         onPlayTrack = { track, context -> coordinator.playTrack(track, context) },
                                         onSearchFocus = { searchFocusRequester.requestFocus() },
                                         onOpenExplore = { selectedDestination = DesktopDestination.Explore },

@@ -51,6 +51,7 @@ fun TrackActionsMenu(
     onShowLyrics: (DesktopTrack) -> Unit = {},
     iconSize: Dp = 18.dp,
     buttonSize: Dp = VeluneSizing.iconButton,
+    showLyricsAction: Boolean = true,
 ) {
     var expanded by remember { mutableStateOf(false) }
     var showPlaylists by remember { mutableStateOf(false) }
@@ -158,13 +159,15 @@ fun TrackActionsMenu(
                         onShare(track)
                     },
                 )
-                DropdownMenuItem(
-                    text = { Text("Show lyrics") },
-                    onClick = {
-                        expanded = false
-                        onShowLyrics(track)
-                    },
-                )
+                if (showLyricsAction) {
+                    DropdownMenuItem(
+                        text = { Text("Show lyrics") },
+                        onClick = {
+                            expanded = false
+                            onShowLyrics(track)
+                        },
+                    )
+                }
             }
         }
     }
