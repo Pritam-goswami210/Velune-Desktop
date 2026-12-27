@@ -275,19 +275,57 @@ private fun ColumnScope.SearchResultsView(
             .fillMaxWidth(),
     ) {
         when {
-            isSearching -> Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = 18.dp),
-            ) {
-                SkeletonSectionHeader()
-                SkeletonGrid(
-                    columns = contentGridColumns(windowWidth).coerceAtMost(4),
-                    rows = 1,
-                ) { _ -> SkeletonTrackCard(actionBelow = true) }
-                Spacer(Modifier.height(12.dp))
-                SkeletonTrackList(count = 4, showIndex = false, showTrailingPill = true)
+            isSearching -> {
+                if (results != null && !results.isEmpty) {
+                    // Keep prior results visible with a subtle busy indicator instead of
+                    // blanking the screen mid-refine (never blank results while typing).
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(top = 18.dp),
+                    ) {
+                        Text(
+                            text = "Searching…",
+                            style = VeluneType.Micro,
+                            color = VelunePalette.TextSecondary,
+                            modifier = Modifier.padding(bottom = VeluneSpacing.md),
+                        )
+                        ResultsBody(
+                            query = query,
+                            windowWidth = windowWidth,
+                            results = results,
+                            category = category,
+                            actions = actions,
+                            currentTrackId = currentTrackId,
+                            playbackState = playbackState,
+                            onPlayTrack = onPlayTrack,
+                            onPlayPlaylist = onPlayPlaylist,
+                            onOpenAlbum = onOpenAlbum,
+                            onOpenArtist = onOpenArtist,
+                            onRetry = onRetry,
+                            onShowLyrics = onShowLyrics,
+                            isLoadingMore = isLoadingMore,
+                            loadMoreError = loadMoreError,
+                            onLoadMore = onLoadMore,
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(top = 18.dp),
+                    ) {
+                        SkeletonSectionHeader()
+                        SkeletonGrid(
+                            columns = contentGridColumns(windowWidth).coerceAtMost(4),
+                            rows = 1,
+                        ) { _ -> SkeletonTrackCard(actionBelow = true) }
+                        Spacer(Modifier.height(12.dp))
+                        SkeletonTrackList(count = 4, showIndex = false, showTrailingPill = true)
+                    }
+                }
             }
             error != null -> Column(
                 modifier = Modifier
