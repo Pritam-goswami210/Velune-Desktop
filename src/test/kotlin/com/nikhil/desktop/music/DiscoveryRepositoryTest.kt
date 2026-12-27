@@ -1,9 +1,13 @@
 package com.nikhil.desktop.music
 
 import com.nikhil.desktop.model.DesktopTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DiscoveryRepositoryTest {
@@ -24,6 +28,8 @@ class DiscoveryRepositoryTest {
         var releasesFn: () -> List<DiscoveryAlbum> = { emptyList() }
         var homeFn: () -> List<DiscoverySection> = { emptyList() }
         var albumTracksFn: (String) -> List<DesktopTrack> = { emptyList() }
+        var albumDetailFn: (String) -> DiscoveryAlbumDetail? = { null }
+        var artistDetailFn: (String) -> DiscoveryArtistDetail? = { null }
         var moodsFn: () -> List<String> = { emptyList() }
 
         override suspend fun visitorData(): Result<String> {
@@ -37,6 +43,8 @@ class DiscoveryRepositoryTest {
         override suspend fun newReleaseAlbums(): List<DiscoveryAlbum> = releasesFn()
         override suspend fun homeSections(): List<DiscoverySection> = homeFn()
         override suspend fun albumTracks(browseId: String): List<DesktopTrack> = albumTracksFn(browseId)
+        override suspend fun albumDetail(browseId: String): DiscoveryAlbumDetail? = albumDetailFn(browseId)
+        override suspend fun artistDetail(browseId: String): DiscoveryArtistDetail? = artistDetailFn(browseId)
         override suspend fun moodGenres(): List<String> = moodsFn()
     }
 
@@ -123,6 +131,8 @@ class DiscoveryRepositoryTest {
         gateway.releasesFn = { throw IllegalStateException("boom") }
         gateway.homeFn = { throw IllegalStateException("boom") }
         gateway.albumTracksFn = { throw IllegalStateException("boom") }
+        gateway.albumDetailFn = { throw IllegalStateException("boom") }
+        gateway.artistDetailFn = { throw IllegalStateException("boom") }
         val repository = repo(gateway)
         assertTrue(repository.radioTracks(track("s")).isEmpty())
         assertTrue(repository.artistTopTracks("A").isEmpty())
@@ -131,6 +141,8 @@ class DiscoveryRepositoryTest {
         assertTrue(repository.newReleaseAlbums().isEmpty())
         assertTrue(repository.homeSections().isEmpty())
         assertTrue(repository.albumTracks("b").isEmpty())
+        assertNull(repository.albumDetail("b"))
+        assertNull(repository.artistDetail("UC"))
         assertTrue(repository.exploreContent().isEmpty)
     }
 
@@ -164,6 +176,147 @@ class DiscoveryRepositoryTest {
         val gateway = FakeGateway()
         gateway.albumTracksFn = { id -> listOf(track("$id-1"), track("$id-2")) }
         assertEquals(listOf("b1-1", "b1-2"), repo(gateway).albumTracks("b1").map { it.id })
+    }
+
+    @Test
+    fun albumDetailPreservesProviderIdsAndTrackRelationships() = runBlocking {
+        val gateway = FakeGateway()
+        gateway.albumDetailFn = {
+            DiscoveryAlbumDetail(
+                album = DiscoveryAlbum(
+                    browseId = "MPREb_album",
+                    playlistId = "OLAK5uy_pl",
+                    title = "Album",
+                    artistName = "Anirudh",
+                    year = 2023,
+                    thumbnailUrl = "https://cover",
+                ),
+                artists = listOf(
+                    DiscoveryArtist("UC_a", "Anirudh Ravichander"),
+                    DiscoveryArtist("UC_a", "Duplicate"),
+                    DiscoveryArtist("UC_b", "Guest"),
+                    DiscoveryArtist("", "  "),
+                ),
+                albumType = " Album ",
+                releaseDate = "2023",
+                tracks = listOf(
+                    DesktopTrack(
+                        id = "v1",
+                        title = "One",
+                        artists = listOf(DesktopTrack.DesktopArtist("UC_a", "Anirudh Ravichander")),
+                        album = DesktopTrack.DesktopAlbum("MPREb_album", "Album"),
+                    ),
+                    DesktopTrack(
+                        id = "v1",
+                        title = "Duplicate",
+                        artists = emptyList(),
+                        album = DesktopTrack.DesktopAlbum("MPREb_album", "Album"),
+                    ),
+                    DesktopTrack(
+                        id = "v2",
+                        title = "Two",
+                        artists = emptyList(),
+                        album = DesktopTrack.DesktopAlbum("MPREb_album", "Album"),
+                    ),
+                ),
+            )
+        }
+        val result = repo(gateway).albumDetail("MPREb_album")
+        assertNotNull(result)
+        assertEquals("MPREb_album", result.album.browseId)
+        assertEquals("OLAK5uy_pl", result.album.playlistId)
+        assertEquals(listOf("UC_a" to "Anirudh Ravichander", "UC_b" to "Guest"), result.artists.map { it.id to it.name })
+        assertEquals("Album", result.albumType)
+        assertEquals("2023", result.releaseDate)
+        assertEquals(listOf("v1", "v2"), result.tracks.map { it.id })
+        assertTrue(result.tracks.all { it.album?.id == result.album.browseId })
+    }
+
+    @Test
+    fun albumDetailDistinguishesEmptyAlbumFromUnavailablePage(): Unit = runBlocking {
+        val gateway = FakeGateway()
+        var calls = 0
+        gateway.albumDetailFn = { calls++; null }
+        val repository = repo(gateway)
+        assertNull(repository.albumDetail("  "))
+        assertEquals(0, calls)
+        assertNull(repository.albumDetail("MPREb_missing"))
+        assertEquals(1, calls)
+
+        gateway.albumDetailFn = {
+            DiscoveryAlbumDetail(album = DiscoveryAlbum("MPREb_empty", title = "Empty"), tracks = emptyList())
+        }
+        val empty = repository.albumDetail("MPREb_empty")
+        assertNotNull(empty)
+        assertTrue(empty.tracks.isEmpty())
+        assertTrue(empty.artists.isEmpty())
+        assertNull(empty.albumType)
+        assertNull(empty.releaseDate)
+
+        gateway.albumDetailFn = { throw CancellationException("cancelled") }
+        assertFailsWith<CancellationException> { repository.albumDetail("MPREb_cancel") }
+    }
+
+    @Test
+    fun artistDetailMapsTopSongsAlbumsSinglesAndRelatedWithIds() = runBlocking {
+        val gateway = FakeGateway()
+        gateway.artistDetailFn = {
+            DiscoveryArtistDetail(
+                artist = DiscoveryArtist("UC_a", "Anirudh Ravichander", "https://artist"),
+                description = "Composer",
+                topSongs = listOf(track("s1"), track("s1"), track("s2")),
+                albums = listOf(
+                    DiscoveryAlbum("MPREb_1", title = "Album 1", artistName = "Anirudh Ravichander"),
+                    DiscoveryAlbum("MPREb_1", title = "Duplicate"),
+                    DiscoveryAlbum("", title = "No id"),
+                    DiscoveryAlbum("MPREb_2", title = "  "),
+                ),
+                singles = listOf(
+                    DiscoveryAlbum("MPREb_3", title = "Single 1"),
+                    DiscoveryAlbum("MPREb_3", title = "Duplicate"),
+                ),
+                relatedArtists = listOf(
+                    DiscoveryArtist("UC_r1", "Related 1"),
+                    DiscoveryArtist(null, "No id"),
+                    DiscoveryArtist("UC_r1", "Duplicate"),
+                    DiscoveryArtist("UC_r2", " "),
+                ),
+                relatedTitle = " Fans might also like ",
+            )
+        }
+        val result = repo(gateway).artistDetail("UC_a")
+        assertNotNull(result)
+        assertEquals("UC_a", result.artist.id)
+        assertEquals("Composer", result.description)
+        assertEquals(listOf("s1", "s2"), result.topSongs.map { it.id })
+        assertEquals(listOf("MPREb_1"), result.albums.map { it.browseId })
+        assertEquals(listOf("MPREb_3"), result.singles.map { it.browseId })
+        assertEquals(listOf("UC_r1"), result.relatedArtists.map { it.id })
+        assertEquals("Fans might also like", result.relatedTitle)
+        assertTrue(!result.isEmpty)
+    }
+
+    @Test
+    fun artistDetailDistinguishesEmptyArtistFromUnavailablePage(): Unit = runBlocking {
+        val gateway = FakeGateway()
+        var calls = 0
+        gateway.artistDetailFn = { calls++; null }
+        val repository = repo(gateway)
+        assertNull(repository.artistDetail(""))
+        assertEquals(0, calls)
+        assertNull(repository.artistDetail("UC_missing"))
+        assertEquals(1, calls)
+
+        gateway.artistDetailFn = {
+            DiscoveryArtistDetail(artist = DiscoveryArtist("UC_empty", "Nobody"))
+        }
+        val empty = repository.artistDetail("UC_empty")
+        assertNotNull(empty)
+        assertTrue(empty.isEmpty)
+        assertNull(empty.relatedTitle)
+
+        gateway.artistDetailFn = { throw CancellationException("cancelled") }
+        assertFailsWith<CancellationException> { repository.artistDetail("UC_cancel") }
     }
 
     @Test

@@ -24,6 +24,8 @@ data class AlbumPage(
     val album: AlbumItem,
     val songs: List<SongItem>,
     val otherVersions: List<AlbumItem>,
+    val albumType: String? = null,
+    val releaseDate: String? = null,
 ) {
     companion object {
         fun getPlaylistId(response: BrowseResponse): String? {
@@ -67,6 +69,22 @@ data class AlbumPage(
             return artists
         }
 
+        private fun getSubtitleParts(response: BrowseResponse): List<String> {
+            val runs = getHeader(response)?.subtitle?.runs
+                ?: response.header?.musicDetailHeaderRenderer?.subtitle?.runs
+                ?: return emptyList()
+            return runs.joinToString("") { it.text }
+                .split("•")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+        }
+
+        fun getAlbumType(response: BrowseResponse): String? =
+            getSubtitleParts(response).firstOrNull { it.toIntOrNull() == null }
+
+        fun getReleaseDate(response: BrowseResponse): String? =
+            getSubtitleParts(response).firstOrNull { it.toIntOrNull() != null }
+
         private fun getHeader(response: BrowseResponse): MusicResponsiveHeaderRenderer? {
             val tabs = response.contents?.singleColumnBrowseResultsRenderer?.tabs
                 ?: response.contents?.twoColumnBrowseResultsRenderer?.tabs
@@ -102,16 +120,13 @@ data class AlbumPage(
                 },
                 album = album?.let {
                     Album(it.title, it.browseId)
-                } ?: renderer.flexColumns.getOrNull(2)?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.firstOrNull()?.let {
-                    Album(
-                        name = it.text,
-                        id = it.navigationEndpoint?.browseEndpoint?.browseId!!
-                    )
-                }!!,
+                } ?: renderer.flexColumns.getOrNull(2)?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.firstOrNull()?.let { run ->
+                    run.navigationEndpoint?.browseEndpoint?.browseId?.let { id -> Album(run.text, id) }
+                },
                 duration = renderer.fixedColumns?.firstOrNull()
                     ?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.firstOrNull()
-                    ?.text?.parseTime() ?: return null,
-                thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl() ?: album?.thumbnail!!,
+                    ?.text?.parseTime(),
+                thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl() ?: album?.thumbnail.orEmpty(),
                 explicit = renderer.badges?.find {
                     it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"
                 } != null

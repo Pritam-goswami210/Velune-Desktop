@@ -119,7 +119,7 @@ fun HomeScreen(
     onOpenLibrary: () -> Unit = {},
     onOpenHistory: () -> Unit = {},
     onOpenAlbum: (DiscoveryAlbum) -> Unit = {},
-    onPlayArtist: (DiscoveryArtist) -> Unit = {},
+    onOpenArtist: (DiscoveryArtist) -> Unit = {},
     onRetryFeed: () -> Unit = {},
     onShowLyrics: () -> Unit = {},
     notice: String? = null,
@@ -273,7 +273,7 @@ fun HomeScreen(
                 actions = resolvedActions,
                 onPlayTrack = onPlayTrack,
                 onOpenAlbum = onOpenAlbum,
-                onPlayArtist = onPlayArtist,
+                onOpenArtist = onOpenArtist,
                 onRetryFeed = onRetryFeed,
                 onShowLyrics = onShowLyrics,
             )
@@ -322,7 +322,7 @@ private fun PersonalizedSections(
     actions: TrackActionHandlers,
     onPlayTrack: (DesktopTrack, List<DesktopTrack>) -> Unit,
     onOpenAlbum: (DiscoveryAlbum) -> Unit,
-    onPlayArtist: (DiscoveryArtist) -> Unit,
+    onOpenArtist: (DiscoveryArtist) -> Unit,
     onRetryFeed: () -> Unit,
     onShowLyrics: () -> Unit,
 ) {
@@ -363,7 +363,7 @@ private fun PersonalizedSections(
             feed.artistsYouMayLike.forEach { artist ->
                 ArtistCard(
                     artist = artist,
-                    onClick = { onPlayArtist(artist) },
+                    onClick = { onOpenArtist(artist) },
                     modifier = Modifier.width(136.dp),
                 )
             }

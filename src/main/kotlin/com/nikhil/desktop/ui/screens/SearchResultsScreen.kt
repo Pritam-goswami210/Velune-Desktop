@@ -92,7 +92,7 @@ fun SearchScreen(
     onPlayTrack: (DesktopTrack, List<DesktopTrack>) -> Unit,
     onPlayPlaylist: (MusicPlaylistResult) -> Unit,
     onOpenAlbum: (DiscoveryAlbum) -> Unit,
-    onPlayArtist: (DiscoveryArtist) -> Unit,
+    onOpenArtist: (DiscoveryArtist) -> Unit,
     onSearchSuggestion: (String) -> Unit,
     onRetry: () -> Unit,
     onShowLyrics: () -> Unit,
@@ -127,7 +127,7 @@ fun SearchScreen(
                 onPlayTrack = onPlayTrack,
                 onPlayPlaylist = onPlayPlaylist,
                 onOpenAlbum = onOpenAlbum,
-                onPlayArtist = onPlayArtist,
+                onOpenArtist = onOpenArtist,
                 onRetry = onRetry,
                 onShowLyrics = onShowLyrics,
                 notice = notice,
@@ -213,7 +213,7 @@ private fun ColumnScope.SearchResultsView(
     onPlayTrack: (DesktopTrack, List<DesktopTrack>) -> Unit,
     onPlayPlaylist: (MusicPlaylistResult) -> Unit,
     onOpenAlbum: (DiscoveryAlbum) -> Unit,
-    onPlayArtist: (DiscoveryArtist) -> Unit,
+    onOpenArtist: (DiscoveryArtist) -> Unit,
     onRetry: () -> Unit,
     onShowLyrics: () -> Unit,
     notice: String?,
@@ -325,7 +325,7 @@ private fun ColumnScope.SearchResultsView(
                     onPlayTrack = onPlayTrack,
                     onPlayPlaylist = onPlayPlaylist,
                     onOpenAlbum = onOpenAlbum,
-                    onPlayArtist = onPlayArtist,
+                    onOpenArtist = onOpenArtist,
                     onRetry = onRetry,
                     onShowLyrics = onShowLyrics,
                 )
@@ -346,7 +346,7 @@ private fun ResultsBody(
     onPlayTrack: (DesktopTrack, List<DesktopTrack>) -> Unit,
     onPlayPlaylist: (MusicPlaylistResult) -> Unit,
     onOpenAlbum: (DiscoveryAlbum) -> Unit,
-    onPlayArtist: (DiscoveryArtist) -> Unit,
+    onOpenArtist: (DiscoveryArtist) -> Unit,
     onRetry: () -> Unit,
     onShowLyrics: () -> Unit,
 ) {
@@ -396,7 +396,7 @@ private fun ResultsBody(
         } else {
             ResponsiveGrid(columns = columns, itemCount = results.artists.size) { index ->
                 val artist = results.artists[index]
-                ArtistCard(artist = artist, onClick = { onPlayArtist(artist) })
+                ArtistCard(artist = artist, onClick = { onOpenArtist(artist) })
             }
         }
     }
@@ -445,7 +445,7 @@ private fun ResultsBody(
                     playbackState = playbackState,
                     onPlayTrack = onPlayTrack,
                     onOpenAlbum = onOpenAlbum,
-                    onPlayArtist = onPlayArtist,
+                    onOpenArtist = onOpenArtist,
                     onPlayPlaylist = onPlayPlaylist,
                     tracksContext = results.tracks,
                 )
@@ -524,7 +524,7 @@ private fun TopResultCard(
     playbackState: PlaybackState,
     onPlayTrack: (DesktopTrack, List<DesktopTrack>) -> Unit,
     onOpenAlbum: (DiscoveryAlbum) -> Unit,
-    onPlayArtist: (DiscoveryArtist) -> Unit,
+    onOpenArtist: (DiscoveryArtist) -> Unit,
     onPlayPlaylist: (MusicPlaylistResult) -> Unit,
     tracksContext: List<DesktopTrack>,
 ) {
@@ -567,8 +567,8 @@ private fun TopResultCard(
             subtitle = "Artist"
             artworkUrl = artist.thumbnailUrl
             circular = true
-            actionLabel = "Play top songs"
-            action = { onPlayArtist(artist) }
+            actionLabel = "Open artist"
+            action = { onOpenArtist(artist) }
         }
         is TopSearchResult.Playlist -> {
             val playlist = top.playlist

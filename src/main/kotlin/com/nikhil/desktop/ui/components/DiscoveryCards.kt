@@ -118,7 +118,7 @@ fun AlbumCard(
     }
 }
 
-/** Circular artist card with real artwork; click plays the artist's top songs. */
+/** Circular artist card with real artwork; click opens the artist's page. */
 @Composable
 fun ArtistCard(
     artist: DiscoveryArtist,
@@ -138,7 +138,7 @@ fun ArtistCard(
             .focusable(interactionSource = interactionSource)
             .onFocusChanged { focused = it.isFocused }
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .semantics { contentDescription = "Play top songs by ${artist.name}" },
+            .semantics { contentDescription = "Open artist ${artist.name}" },
     ) {
         Box(
             modifier = Modifier
