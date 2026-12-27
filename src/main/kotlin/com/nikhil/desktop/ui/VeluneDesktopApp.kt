@@ -67,6 +67,8 @@ import com.nikhil.desktop.ui.screens.ExploreScreen
 import com.nikhil.desktop.ui.screens.HistoryScreen
 import com.nikhil.desktop.ui.screens.SearchScreen
 import com.nikhil.desktop.ui.actions.TrackActionHandlers
+import com.nikhil.desktop.ui.actions.albumDetailTarget
+import com.nikhil.desktop.ui.actions.artistDetailTarget
 import com.nikhil.desktop.ui.actions.copyTrackLink
 import com.nikhil.desktop.ui.screens.HomeScreen
 import com.nikhil.desktop.ui.screens.LibraryScreen
@@ -187,7 +189,11 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
         // â€” UI state â€”
         var selectedDestination by remember { mutableStateOf<DesktopDestination>(DesktopDestination.Home) }
         val searchController = remember(scope) {
-            SearchController(scope = scope, search = { query -> repository.search(query) })
+            SearchController(
+                scope = scope,
+                search = { query -> repository.search(query) },
+                loadMore = { continuation -> repository.searchContinuation(continuation) },
+            )
         }
         val searchState by searchController.state.collectAsState()
         var searchActive by remember { mutableStateOf(false) }
@@ -280,6 +286,58 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
             discoveryNotice = null
             detailStack = DetailNavigation.back(detailStack)
         }
+        fun showArtistTarget(target: DiscoveryArtist) {
+            activeOverlay = null
+            // From a detail stack push (Back returns to that page); from search or a main screen open fresh.
+            if (detailStack.isNotEmpty() && !searchActive && searchState.query.isBlank()) {
+                pushDetail(DetailTarget.Artist(target))
+            } else {
+                openDetailRoot(DetailTarget.Artist(target))
+            }
+        }
+        val viewArtistFromTrack: (DesktopTrack, (String) -> Unit) -> Unit = { track, onResult ->
+            val direct = artistDetailTarget(track)
+            if (direct != null) {
+                showArtistTarget(direct)
+            } else {
+                val name = track.artists.firstOrNull()?.name?.trim()
+                if (name.isNullOrEmpty()) {
+                    onResult("No artist information for this track.")
+                } else {
+                    scope.launch {
+                        val match = discoveryRepository.searchArtists(name)
+                            .firstOrNull { !it.id.isNullOrBlank() }
+                        if (match != null) {
+                            showArtistTarget(match)
+                        } else {
+                            onResult("No artist page found for $name.")
+                        }
+                    }
+                }
+            }
+        }
+        val toggleAlbumSaved: (DiscoveryAlbum) -> Unit = { album ->
+            val savedNow = store.toggleAlbumSaved(
+                id = album.browseId,
+                title = album.title,
+                artistName = album.artistName,
+                thumbnailUrl = album.thumbnailUrl,
+            )
+            discoveryNotice = if (savedNow) {
+                "Saved album “${album.title}”."
+            } else {
+                "Removed album “${album.title}” from saved."
+            }
+        }
+        val toggleArtistFollowed: (DiscoveryArtist) -> Unit = { artist ->
+            val id = artist.id
+            if (id.isNullOrBlank()) {
+                discoveryNotice = "Following isn't available for ${artist.name}."
+            } else {
+                val following = store.toggleArtistFollowed(id, artist.name, artist.thumbnailUrl)
+                discoveryNotice = if (following) "Following ${artist.name}." else "Unfollowed ${artist.name}."
+            }
+        }
 
         // Single source of truth for "what is playing": the controller's track + state.
         val pc = controllerState.value
@@ -364,35 +422,15 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                     discoveryNotice = if (savedNow) "Saved â€œ${t.title}â€." else "Removed â€œ${t.title}â€ from saved."
                 },
                 onViewAlbum = { track ->
-                    val album = track.album
-                    if (album == null) {
+                    val target = albumDetailTarget(track)
+                    if (target == null) {
                         discoveryNotice = "This track has no album information."
                     } else {
-                        openAlbumFromTrack(
-                            DiscoveryAlbum(
-                                browseId = album.id,
-                                title = album.title,
-                                artistName = track.artists.firstOrNull()?.name,
-                                thumbnailUrl = track.thumbnailUrl,
-                            ),
-                        )
+                        openAlbumFromTrack(target)
                     }
                 },
-                onPlayArtist = { track ->
-                    val name = track.artists.firstOrNull()?.name?.trim()
-                    if (name.isNullOrEmpty()) {
-                        discoveryNotice = "No artist information for this track."
-                    } else {
-                        scope.launch {
-                            val tracks = discoveryRepository.artistTopTracks(name)
-                            if (tracks.isNotEmpty()) {
-                                discoveryNotice = null
-                                coordinator.playTrack(tracks.first(), tracks)
-                            } else {
-                                discoveryNotice = "No songs found for $name."
-                            }
-                        }
-                    }
+                onViewArtist = { track ->
+                    viewArtistFromTrack(track) { message -> discoveryNotice = message }
                 },
                 onNotice = { discoveryNotice = it },
             )
@@ -517,6 +555,9 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                         onShowLyrics = { activeOverlay = DesktopDestination.Lyrics },
                                         notice = discoveryNotice,
                                         onDismissNotice = { discoveryNotice = null },
+                                        isLoadingMore = searchState.isLoadingMore,
+                                        loadMoreError = searchState.loadMoreError,
+                                        onLoadMore = searchController::loadMore,
                                     )
                                     ContentTarget.Main(DesktopDestination.Home) -> HomeScreen(
                                         windowWidth = windowWidth,
@@ -568,6 +609,8 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                             onBack = goBack,
                                             onOpenArtist = openArtistFromDetail,
                                             onShowLyrics = { activeOverlay = DesktopDestination.Lyrics },
+                                            isAlbumSaved = libraryData.savedAlbums.any { it.id == detail.album.browseId },
+                                            onToggleAlbumSave = toggleAlbumSaved,
                                             notice = discoveryNotice,
                                             onDismissNotice = { discoveryNotice = null },
                                         )
@@ -584,6 +627,9 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                             onOpenAlbum = { album -> pushDetail(DetailTarget.Album(album)) },
                                             onOpenArtist = openArtistFromDetail,
                                             onShowLyrics = { activeOverlay = DesktopDestination.Lyrics },
+                                            isArtistFollowed = !detail.artist.id.isNullOrBlank() &&
+                                                libraryData.followedArtists.any { it.id == detail.artist.id },
+                                            onToggleArtistFollow = toggleArtistFollowed,
                                             notice = discoveryNotice,
                                             onDismissNotice = { discoveryNotice = null },
                                         )
@@ -605,6 +651,8 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                         onShowLyrics = { activeOverlay = DesktopDestination.Lyrics },
                                         notice = discoveryNotice,
                                         onDismissNotice = { discoveryNotice = null },
+                                        onOpenAlbum = openAlbum,
+                                        onOpenArtist = openArtist,
                                     )
                                     ContentTarget.Main(DesktopDestination.Playlists) -> PlaylistsScreen(
                                         windowWidth = windowWidth,
@@ -708,37 +756,16 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                 volume = settings.volume,
                                 onVolumeChange = onVolumeChange,
                                 onViewAlbum = { track ->
-                                    val album = track.album
-                                    if (album == null) {
+                                    val target = albumDetailTarget(track)
+                                    if (target == null) {
                                         discoveryNotice = "This track has no album information."
                                     } else {
                                         activeOverlay = null
-                                        openAlbum(
-                                            DiscoveryAlbum(
-                                                browseId = album.id,
-                                                title = album.title,
-                                                artistName = track.artists.firstOrNull()?.name,
-                                                thumbnailUrl = track.thumbnailUrl,
-                                            ),
-                                        )
+                                        openAlbum(target)
                                     }
                                 },
-                                onPlayArtist = { track, onResult ->
-                                    val name = track.artists.firstOrNull()?.name?.trim()
-                                    if (name.isNullOrEmpty()) {
-                                        onResult("No artist information for this track.")
-                                    } else {
-                                        scope.launch {
-                                            val tracks = discoveryRepository.artistTopTracks(name)
-                                            if (tracks.isNotEmpty()) {
-                                                activeOverlay = null
-                                                coordinator.playTrack(tracks.first(), tracks)
-                                                onResult("Playing top songs by $name.")
-                                            } else {
-                                                onResult("No songs found for $name.")
-                                            }
-                                        }
-                                    }
+                                onViewArtist = { track, onResult ->
+                                    viewArtistFromTrack(track, onResult)
                                 },
                             )
                             DesktopDestination.Queue -> QueueScreen(

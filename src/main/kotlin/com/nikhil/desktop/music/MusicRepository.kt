@@ -104,6 +104,7 @@ data class StreamProbe(
 /** Thin, injectable boundary over the InnerTube module so resolution logic is testable. */
 interface YouTubeGateway {
     suspend fun search(query: String, filter: YouTube.SearchFilter): Result<SearchResult>
+    suspend fun searchContinuation(continuation: String): Result<SearchResult>
     suspend fun playlistTracks(playlistId: String): Result<List<DesktopTrack>>
     suspend fun player(
         videoId: String,
@@ -124,6 +125,9 @@ interface YouTubeGateway {
     object Default : YouTubeGateway {
         override suspend fun search(query: String, filter: YouTube.SearchFilter): Result<SearchResult> =
             YouTube.search(query, filter)
+
+        override suspend fun searchContinuation(continuation: String): Result<SearchResult> =
+            YouTube.searchContinuation(continuation)
 
         override suspend fun playlistTracks(playlistId: String): Result<List<DesktopTrack>> =
             YouTube.playlist(playlistId).map { page -> page.songs.map { it.toDesktopTrack() } }
@@ -250,6 +254,28 @@ class MusicRepository(
                 failedCategories = failed,
             )
         }
+    }
+
+    /**
+     * Load the next page of songs for a previous search using the provider's continuation
+     * token. Returns only the newly returned songs plus the next token (null when exhausted).
+     */
+    suspend fun searchContinuation(continuation: String): MusicSearchResults {
+        val token = continuation.trim()
+        if (token.isEmpty()) return MusicSearchResults()
+        ensureSession()
+        val result = safeProvider { gateway.searchContinuation(token) }.getOrElse {
+            throw StreamResolutionException("Couldn't load more songs: ${it.message ?: it::class.simpleName}", it)
+        }
+        val tracks = result.items
+            .filterIsInstance<SongItem>()
+            .map { it.toDesktopTrack() }
+            .filter { it.id.isNotBlank() && it.title.isNotBlank() }
+            .distinctBy { it.id }
+        return MusicSearchResults(
+            tracks = tracks,
+            continuation = result.continuation?.takeIf { it.isNotBlank() && tracks.isNotEmpty() },
+        )
     }
 
     /** Load the real tracks of a YouTube Music playlist found in search. */

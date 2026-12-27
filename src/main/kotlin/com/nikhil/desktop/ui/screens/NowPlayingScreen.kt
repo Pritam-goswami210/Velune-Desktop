@@ -126,7 +126,7 @@ fun NowPlayingScreen(
     onOpenQueue: () -> Unit = {},
     onOpenLyrics: () -> Unit = {},
     onViewAlbum: (DesktopTrack) -> Unit = {},
-    onPlayArtist: (DesktopTrack, onResult: (String) -> Unit) -> Unit = { _, _ -> },
+    onViewArtist: (DesktopTrack, onResult: (String) -> Unit) -> Unit = { _, _ -> },
     volume: Float = 0f,
     onVolumeChange: (Float) -> Unit = {},
 ) {
@@ -302,7 +302,7 @@ fun NowPlayingScreen(
                                     onOpenSleepTimer = { showSleepDialog = true },
                                     onShare = share,
                                     onViewAlbum = onViewAlbum,
-                                    onPlayArtist = onPlayArtist,
+                                    onViewArtist = onViewArtist,
                                     onNotice = { actionNotice = it },
                                     modifier = Modifier.padding(top = if (tight) VeluneSpacing.xs else 10.dp),
                                 )
@@ -368,7 +368,7 @@ fun NowPlayingScreen(
                                 onOpenSleepTimer = { showSleepDialog = true },
                                 onShare = share,
                                 onViewAlbum = onViewAlbum,
-                                onPlayArtist = onPlayArtist,
+                                onViewArtist = onViewArtist,
                                 onNotice = { actionNotice = it },
                                 modifier = Modifier.padding(top = VeluneSpacing.sm),
                             )
@@ -795,7 +795,7 @@ private fun StageSupportingActions(
     onOpenSleepTimer: () -> Unit,
     onShare: (DesktopTrack) -> Unit,
     onViewAlbum: (DesktopTrack) -> Unit,
-    onPlayArtist: (DesktopTrack, onResult: (String) -> Unit) -> Unit,
+    onViewArtist: (DesktopTrack, onResult: (String) -> Unit) -> Unit,
     onNotice: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -835,7 +835,7 @@ private fun StageSupportingActions(
             onNotice(if (saved) "Saved “${t.title}”." else "Removed “${t.title}” from saved.")
         },
         onViewAlbum = onViewAlbum,
-        onPlayArtist = { t -> onPlayArtist(t) { message -> onNotice(message) } },
+        onViewArtist = { t -> onViewArtist(t) { message -> onNotice(message) } },
         modifier = modifier,
     )
 }
@@ -858,7 +858,7 @@ private fun SupportingActions(
     onCreatePlaylistWithTrack: (name: String, track: DesktopTrack) -> Unit,
     onToggleSave: (DesktopTrack) -> Unit,
     onViewAlbum: (DesktopTrack) -> Unit,
-    onPlayArtist: (DesktopTrack) -> Unit,
+    onViewArtist: (DesktopTrack) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -902,7 +902,7 @@ private fun SupportingActions(
             onCreatePlaylistWithTrack = onCreatePlaylistWithTrack,
             onToggleSave = onToggleSave,
             onViewAlbum = onViewAlbum,
-            onPlayArtist = onPlayArtist,
+            onViewArtist = onViewArtist,
             onShowLyrics = { onOpenLyrics() },
             iconSize = 20.dp,
             buttonSize = 44.dp,

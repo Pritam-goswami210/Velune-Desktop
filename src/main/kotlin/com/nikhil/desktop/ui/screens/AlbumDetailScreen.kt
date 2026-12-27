@@ -88,6 +88,8 @@ fun AlbumDetailScreen(
     onBack: () -> Unit,
     onOpenArtist: (DiscoveryArtist) -> Unit,
     onShowLyrics: () -> Unit,
+    isAlbumSaved: Boolean = false,
+    onToggleAlbumSave: (DiscoveryAlbum) -> Unit = {},
     notice: String? = null,
     onDismissNotice: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -213,6 +215,10 @@ fun AlbumDetailScreen(
                         text = "Shuffle",
                         enabled = tracks.isNotEmpty(),
                         onClick = { onShuffle(tracks) },
+                    )
+                    PillButton(
+                        text = if (isAlbumSaved) "Saved" else "Save album",
+                        onClick = { onToggleAlbumSave(shownAlbum) },
                     )
                 }
             }

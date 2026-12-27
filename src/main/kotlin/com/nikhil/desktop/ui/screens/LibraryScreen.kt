@@ -39,11 +39,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nikhil.desktop.model.DesktopTrack
+import com.nikhil.desktop.music.DiscoveryAlbum
+import com.nikhil.desktop.music.DiscoveryArtist
 import com.nikhil.desktop.player.PlaybackState
 import com.nikhil.desktop.storage.LibraryData
 import com.nikhil.desktop.storage.VeluneStore
 import com.nikhil.desktop.ui.actions.TrackActionHandlers
 import com.nikhil.desktop.ui.actions.TrackActionsMenu
+import com.nikhil.desktop.ui.components.AlbumCard
+import com.nikhil.desktop.ui.components.ArtistCard
 import com.nikhil.desktop.ui.components.NoticeBanner
 import com.nikhil.desktop.ui.components.PillButton
 import com.nikhil.desktop.ui.components.PillShape
@@ -57,9 +61,9 @@ import com.nikhil.desktop.ui.theme.VelunePalette
 import com.nikhil.desktop.ui.theme.VeluneType
 
 /**
- * Library (saved songs + local playlists). Only real, locally persisted collections are
- * shown: albums/artists are omitted because no UI can save or follow them. Saved songs use
- * the shared track row and action menu; playlists use the shared collage card.
+ * Library: saved songs, saved albums, followed artists and local playlists — every tab is
+ * backed by locally persisted data. Saved songs use the shared track row and action menu,
+ * albums/artists reuse the shared discovery cards, and playlists use the shared collage card.
  */
 @Composable
 fun LibraryScreen(
@@ -75,12 +79,17 @@ fun LibraryScreen(
     onShowLyrics: () -> Unit,
     notice: String?,
     onDismissNotice: () -> Unit,
+    onOpenAlbum: (DiscoveryAlbum) -> Unit = {},
+    onOpenArtist: (DiscoveryArtist) -> Unit = {},
     playbackState: PlaybackState = PlaybackState.Idle,
     modifier: Modifier = Modifier,
 ) {
     val tabs = libraryTabsFor(data)
     var selectedTabIndex by remember { mutableStateOf(0) }
+    val selectedTab = tabs.getOrNull(selectedTabIndex)?.key ?: LibraryTabKey.SavedSongs
     val savedSongs = remember(data.savedTracks, data.tracks) { savedSongsForLibrary(data) }
+    val savedAlbums = remember(data.savedAlbums) { savedAlbumsForLibrary(data) }
+    val followedArtists = remember(data.followedArtists) { followedArtistsForLibrary(data) }
     val playlists = remember(data.playlists) { playlistsNewestFirst(data) }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -98,19 +107,19 @@ fun LibraryScreen(
                 Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                     Text(text = "Library", style = VeluneType.ScreenTitle, color = VelunePalette.OnSurface)
                     Text(
-                        text = "${savedSongs.size} saved songs · ${playlists.size} playlists on this device",
+                        text = "${savedSongs.size} songs · ${savedAlbums.size} albums · ${followedArtists.size} artists · ${playlists.size} playlists on this device",
                         style = VeluneType.Small,
                         color = VelunePalette.TextSecondary,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
                 when {
-                    selectedTabIndex == 0 && savedSongs.isNotEmpty() -> PillButton(
+                    selectedTab == LibraryTabKey.SavedSongs && savedSongs.isNotEmpty() -> PillButton(
                         text = "Play all",
                         onClick = { onPlayList(savedSongs) },
                         primary = true,
                     )
-                    selectedTabIndex == 1 && playlists.isNotEmpty() -> PillButton(
+                    selectedTab == LibraryTabKey.Playlists && playlists.isNotEmpty() -> PillButton(
                         text = "Open playlists",
                         onClick = onOpenPlaylists,
                     )
@@ -129,64 +138,110 @@ fun LibraryScreen(
                 }
             }
 
-            if (selectedTabIndex == 0) {
-                if (savedSongs.isEmpty()) {
-                    LibraryEmpty(
-                        title = "Your library is quiet",
-                        description = "Save a song from search, Home, or any track's three-dot menu and it appears here.",
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        savedSongs.forEach { track ->
-                            val album = track.album?.title?.takeIf { it.isNotBlank() }
-                            TrackRow(
-                                track = track,
-                                isCurrent = track.id == currentTrackId,
-                                playbackState = playbackState,
-                                onPlay = { onPlayTrack(track, savedSongs) },
-                                caption = album,
-                                trailing = {
-                                    SaveToggleButton(
-                                        isSaved = true,
-                                        onToggle = {
-                                            if (store.removeTrack(track.id)) {
-                                                actions.onNotice("Removed “${track.title}” from saved.")
-                                            }
-                                        },
-                                    )
-                                    TrackActionsMenu(
-                                        track = track,
-                                        actions = actions,
-                                        isCurrent = track.id == currentTrackId,
-                                        onShowLyrics = onShowLyrics,
-                                        buttonSize = 32.dp,
-                                    )
-                                },
-                            )
+            when (selectedTab) {
+                LibraryTabKey.SavedSongs -> {
+                    if (savedSongs.isEmpty()) {
+                        LibraryEmpty(
+                            title = "Your library is quiet",
+                            description = "Save a song from search, Home, or any track's three-dot menu and it appears here.",
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            savedSongs.forEach { track ->
+                                val album = track.album?.title?.takeIf { it.isNotBlank() }
+                                TrackRow(
+                                    track = track,
+                                    isCurrent = track.id == currentTrackId,
+                                    playbackState = playbackState,
+                                    onPlay = { onPlayTrack(track, savedSongs) },
+                                    caption = album,
+                                    trailing = {
+                                        SaveToggleButton(
+                                            isSaved = true,
+                                            onToggle = {
+                                                if (store.removeTrack(track.id)) {
+                                                    actions.onNotice("Removed “${track.title}” from saved.")
+                                                }
+                                            },
+                                        )
+                                        TrackActionsMenu(
+                                            track = track,
+                                            actions = actions,
+                                            isCurrent = track.id == currentTrackId,
+                                            onShowLyrics = onShowLyrics,
+                                            buttonSize = 32.dp,
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
                 }
-            } else {
-                if (playlists.isEmpty()) {
-                    LibraryEmpty(
-                        title = "No playlists yet",
-                        description = "Open Playlists to create one, then add tracks from your queue, saved songs, or any three-dot menu.",
-                    )
-                } else {
-                    ResponsiveGrid(
-                        columns = contentGridColumns(windowWidth),
-                        itemCount = playlists.size,
-                    ) { index ->
-                        val playlist = playlists[index]
-                        val tracks = playlistTracksFor(playlist, data)
-                        PlaylistCard(
-                            playlist = playlist,
-                            tracks = tracks,
-                            store = store,
-                            onOpen = { onOpenPlaylist(playlist.id) },
-                            onPlay = { if (tracks.isNotEmpty()) onPlayList(tracks) },
-                            onNotice = actions.onNotice,
+                LibraryTabKey.Albums -> {
+                    if (savedAlbums.isEmpty()) {
+                        LibraryEmpty(
+                            title = "No saved albums yet",
+                            description = "Save an album from its page and it appears here for quick access.",
                         )
+                    } else {
+                        ResponsiveGrid(
+                            columns = contentGridColumns(windowWidth),
+                            itemCount = savedAlbums.size,
+                        ) { index ->
+                            val saved = savedAlbums[index]
+                            val album = DiscoveryAlbum(
+                                browseId = saved.id,
+                                title = saved.title,
+                                artistName = saved.artistName,
+                                thumbnailUrl = saved.thumbnailUrl,
+                            )
+                            AlbumCard(album = album, onClick = { onOpenAlbum(album) })
+                        }
+                    }
+                }
+                LibraryTabKey.Artists -> {
+                    if (followedArtists.isEmpty()) {
+                        LibraryEmpty(
+                            title = "No followed artists yet",
+                            description = "Follow an artist from their page and they appear here.",
+                        )
+                    } else {
+                        ResponsiveGrid(
+                            columns = contentGridColumns(windowWidth),
+                            itemCount = followedArtists.size,
+                        ) { index ->
+                            val followed = followedArtists[index]
+                            val artist = DiscoveryArtist(
+                                id = followed.id,
+                                name = followed.name,
+                                thumbnailUrl = followed.thumbnailUrl,
+                            )
+                            ArtistCard(artist = artist, onClick = { onOpenArtist(artist) })
+                        }
+                    }
+                }
+                LibraryTabKey.Playlists -> {
+                    if (playlists.isEmpty()) {
+                        LibraryEmpty(
+                            title = "No playlists yet",
+                            description = "Open Playlists to create one, then add tracks from your queue, saved songs, or any three-dot menu.",
+                        )
+                    } else {
+                        ResponsiveGrid(
+                            columns = contentGridColumns(windowWidth),
+                            itemCount = playlists.size,
+                        ) { index ->
+                            val playlist = playlists[index]
+                            val tracks = playlistTracksFor(playlist, data)
+                            PlaylistCard(
+                                playlist = playlist,
+                                tracks = tracks,
+                                store = store,
+                                onOpen = { onOpenPlaylist(playlist.id) },
+                                onPlay = { if (tracks.isNotEmpty()) onPlayList(tracks) },
+                                onNotice = actions.onNotice,
+                            )
+                        }
                     }
                 }
             }

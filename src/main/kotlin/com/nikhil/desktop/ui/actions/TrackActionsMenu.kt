@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nikhil.desktop.model.DesktopTrack
+import com.nikhil.desktop.music.DiscoveryAlbum
+import com.nikhil.desktop.music.DiscoveryArtist
 import com.nikhil.desktop.storage.Playlist
 import com.nikhil.desktop.ui.components.IconButton
 import com.nikhil.desktop.ui.components.MoreOptionsIcon
@@ -47,7 +49,7 @@ fun TrackActionsMenu(
     onCreatePlaylistWithTrack: (name: String, track: DesktopTrack) -> Unit = { _, _ -> },
     onToggleSave: (DesktopTrack) -> Unit = {},
     onViewAlbum: (DesktopTrack) -> Unit = {},
-    onPlayArtist: (DesktopTrack) -> Unit = {},
+    onViewArtist: (DesktopTrack) -> Unit = {},
     onShowLyrics: (DesktopTrack) -> Unit = {},
     iconSize: Dp = 18.dp,
     buttonSize: Dp = VeluneSizing.iconButton,
@@ -145,10 +147,10 @@ fun TrackActionsMenu(
                 }
                 if (track.artists.any { it.name.isNotBlank() }) {
                     DropdownMenuItem(
-                        text = { Text("Play artist") },
+                        text = { Text("View artist") },
                         onClick = {
                             expanded = false
-                            onPlayArtist(track)
+                            onViewArtist(track)
                         },
                     )
                 }
@@ -254,7 +256,7 @@ fun TrackActionsMenu(
         onCreatePlaylistWithTrack = actions.onCreatePlaylistWithTrack,
         onToggleSave = actions.onToggleSave,
         onViewAlbum = actions.onViewAlbum,
-        onPlayArtist = actions.onPlayArtist,
+        onViewArtist = actions.onViewArtist,
         onShowLyrics = { onShowLyrics() },
         iconSize = iconSize,
         buttonSize = buttonSize,
@@ -275,3 +277,25 @@ internal fun playlistNameError(name: String): String? {
 /** Share text for a track — a real YouTube Music URL. */
 fun trackShareText(track: DesktopTrack): String =
     "https://music.youtube.com/watch?v=${track.id}"
+
+/** Shared album detail target for a track; null when the track has no usable album metadata. */
+fun albumDetailTarget(track: DesktopTrack): DiscoveryAlbum? {
+    val album = track.album ?: return null
+    if (album.id.isBlank() || album.title.isBlank()) return null
+    return DiscoveryAlbum(
+        browseId = album.id,
+        title = album.title,
+        artistName = track.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() },
+        thumbnailUrl = track.thumbnailUrl,
+    )
+}
+
+/** Shared artist detail target from the track's first artist carrying a provider browse id. */
+fun artistDetailTarget(track: DesktopTrack): DiscoveryArtist? {
+    val artist = track.artists.firstOrNull { !it.id.isNullOrBlank() && it.name.isNotBlank() } ?: return null
+    return DiscoveryArtist(
+        id = artist.id,
+        name = artist.name,
+        thumbnailUrl = artist.thumbnailUrl,
+    )
+}

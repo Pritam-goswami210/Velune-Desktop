@@ -191,6 +191,35 @@ class MusicRepositoryTest {
     }
 
     @Test
+    fun searchContinuationMapsNextSongPageAndNextToken() = runBlocking {
+        gateway.continuationHandler = { token ->
+            assertEquals("cont-1", token)
+            Result.success(
+                SearchResult(
+                    items = listOf(
+                        SongItem(id = "v2", title = "Song Two", artists = emptyList(), thumbnail = "t"),
+                        SongItem(id = "v2", title = "Duplicate", artists = emptyList(), thumbnail = "t"),
+                        SongItem(id = "v3", title = "Song Three", artists = emptyList(), thumbnail = "t"),
+                    ),
+                    continuation = "cont-2",
+                ),
+            )
+        }
+        val result = repository().searchContinuation("  cont-1  ")
+        assertEquals(listOf("v2", "v3"), result.tracks.map { it.id })
+        assertEquals("cont-2", result.continuation)
+    }
+
+    @Test
+    fun searchContinuationBlankSkipsNetworkAndFailureIsSurfaced() = runBlocking {
+        assertTrue(repository().searchContinuation("   ").tracks.isEmpty())
+        assertEquals(0, gateway.continuationCalls)
+        gateway.continuationHandler = { Result.failure(IllegalStateException("unavailable")) }
+        val e = assertFailsWith<StreamResolutionException> { repository().searchContinuation("cont-1") }
+        assertTrue(e.message!!.contains("load more", ignoreCase = true))
+    }
+
+    @Test
     fun playlistTracksResolvesAndDedupesRealTracks() = runBlocking {
         gateway.playlistHandler = { id ->
             Result.success(
@@ -721,6 +750,10 @@ class MusicRepositoryTest {
         var searchHandler: ((YouTube.SearchFilter) -> Result<SearchResult>)? = null
         var searchCalls = 0
         var lastSearchQuery: String? = null
+        var continuationHandler: (String) -> Result<SearchResult> = {
+            Result.failure(IllegalStateException("continuation not configured"))
+        }
+        var continuationCalls = 0
         var playlistHandler: (String) -> Result<List<DesktopTrack>> = {
             Result.failure(IllegalStateException("playlist not configured"))
         }
@@ -744,6 +777,11 @@ class MusicRepositoryTest {
             searchCalls++
             lastSearchQuery = query
             return searchHandler?.invoke(filter) ?: search
+        }
+
+        override suspend fun searchContinuation(continuation: String): Result<SearchResult> {
+            continuationCalls++
+            return continuationHandler(continuation)
         }
 
         override suspend fun playlistTracks(playlistId: String): Result<List<DesktopTrack>> =

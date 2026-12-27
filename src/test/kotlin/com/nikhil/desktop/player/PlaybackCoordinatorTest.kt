@@ -26,6 +26,8 @@ class PlaybackCoordinatorTest {
     private class NoopGateway : YouTubeGateway {
         override suspend fun search(query: String, filter: YouTube.SearchFilter): Result<SearchResult> =
             Result.failure(IllegalStateException("unused"))
+        override suspend fun searchContinuation(continuation: String): Result<SearchResult> =
+            Result.failure(IllegalStateException("unused"))
         override suspend fun playlistTracks(playlistId: String): Result<List<DesktopTrack>> =
             Result.failure(IllegalStateException("unused"))
         override suspend fun player(

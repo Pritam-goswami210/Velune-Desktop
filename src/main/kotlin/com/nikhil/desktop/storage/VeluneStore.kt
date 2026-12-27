@@ -144,24 +144,89 @@ class VeluneStore private constructor(
         )
     } != null
 
+    fun isAlbumSaved(albumId: String): Boolean = _data.value.savedAlbums.any { it.id == albumId }
+
+    fun saveAlbum(
+        id: String,
+        title: String,
+        artistName: String? = null,
+        thumbnailUrl: String? = null,
+        now: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val cleanId = id.trim()
+        val cleanTitle = title.trim()
+        if (cleanId.isEmpty() || cleanTitle.isEmpty()) return false
+        return mutate { data ->
+            if (data.savedAlbums.any { it.id == cleanId }) return@mutate null
+            data.copy(
+                savedAlbums = data.savedAlbums + SavedAlbum(
+                    id = cleanId,
+                    title = cleanTitle,
+                    artistName = artistName?.trim()?.takeIf { it.isNotEmpty() },
+                    thumbnailUrl = thumbnailUrl?.takeIf { it.isNotBlank() },
+                    addedAt = now,
+                ),
+            )
+        } != null
+    }
+
+    fun toggleAlbumSaved(
+        id: String,
+        title: String,
+        artistName: String? = null,
+        thumbnailUrl: String? = null,
+        now: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (isAlbumSaved(id.trim())) {
+            removeAlbum(id.trim()); return false
+        }
+        saveAlbum(id, title, artistName, thumbnailUrl, now); return true
+    }
+
     fun removeAlbum(albumId: String): Boolean = mutate { data ->
         if (data.savedAlbums.none { it.id == albumId }) return@mutate null
         data.copy(savedAlbums = data.savedAlbums.filterNot { it.id == albumId })
     } != null
 
+    fun isArtistFollowed(artistId: String): Boolean = _data.value.followedArtists.any { it.id == artistId }
+
     fun followArtist(artist: DesktopTrack.DesktopArtist, now: Long = System.currentTimeMillis()): Boolean {
         val id = artist.id ?: return false
+        return followArtist(id, artist.name, artist.thumbnailUrl, now)
+    }
+
+    fun followArtist(
+        id: String,
+        name: String,
+        thumbnailUrl: String? = null,
+        now: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val cleanId = id.trim()
+        val cleanName = name.trim()
+        if (cleanId.isEmpty() || cleanName.isEmpty()) return false
         return mutate { data ->
-            if (data.followedArtists.any { it.id == id }) return@mutate null
+            if (data.followedArtists.any { it.id == cleanId }) return@mutate null
             data.copy(
                 followedArtists = data.followedArtists + FollowedArtist(
-                    id = id,
-                    name = artist.name,
-                    thumbnailUrl = artist.thumbnailUrl,
+                    id = cleanId,
+                    name = cleanName,
+                    thumbnailUrl = thumbnailUrl?.takeIf { it.isNotBlank() },
                     addedAt = now,
                 ),
             )
         } != null
+    }
+
+    fun toggleArtistFollowed(
+        id: String,
+        name: String,
+        thumbnailUrl: String? = null,
+        now: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (isArtistFollowed(id.trim())) {
+            unfollowArtist(id.trim()); return false
+        }
+        followArtist(id, name, thumbnailUrl, now); return true
     }
 
     fun unfollowArtist(artistId: String): Boolean = mutate { data ->

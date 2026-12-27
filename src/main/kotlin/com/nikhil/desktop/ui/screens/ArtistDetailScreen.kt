@@ -69,6 +69,8 @@ fun ArtistDetailScreen(
     onOpenAlbum: (DiscoveryAlbum) -> Unit,
     onOpenArtist: (DiscoveryArtist) -> Unit,
     onShowLyrics: () -> Unit,
+    isArtistFollowed: Boolean = false,
+    onToggleArtistFollow: (DiscoveryArtist) -> Unit = {},
     notice: String? = null,
     onDismissNotice: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -159,6 +161,11 @@ fun ArtistDetailScreen(
                         text = "Shuffle",
                         enabled = topSongs.isNotEmpty(),
                         onClick = { onShuffle(topSongs) },
+                    )
+                    PillButton(
+                        text = if (isArtistFollowed) "Following" else "Follow",
+                        enabled = !artist.id.isNullOrBlank(),
+                        onClick = { onToggleArtistFollow(shownArtist) },
                     )
                 }
             }

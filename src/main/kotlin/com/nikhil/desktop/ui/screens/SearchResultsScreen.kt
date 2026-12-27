@@ -98,6 +98,9 @@ fun SearchScreen(
     onShowLyrics: () -> Unit,
     notice: String?,
     onDismissNotice: () -> Unit,
+    isLoadingMore: Boolean = false,
+    loadMoreError: String? = null,
+    onLoadMore: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val trimmedQuery = query.trim()
@@ -132,6 +135,9 @@ fun SearchScreen(
                 onShowLyrics = onShowLyrics,
                 notice = notice,
                 onDismissNotice = onDismissNotice,
+                isLoadingMore = isLoadingMore,
+                loadMoreError = loadMoreError,
+                onLoadMore = onLoadMore,
             )
         }
     }
@@ -218,6 +224,9 @@ private fun ColumnScope.SearchResultsView(
     onShowLyrics: () -> Unit,
     notice: String?,
     onDismissNotice: () -> Unit,
+    isLoadingMore: Boolean,
+    loadMoreError: String?,
+    onLoadMore: () -> Unit,
 ) {
     var category by remember(query) { mutableStateOf(SearchCategory.All) }
 
@@ -328,6 +337,9 @@ private fun ColumnScope.SearchResultsView(
                     onOpenArtist = onOpenArtist,
                     onRetry = onRetry,
                     onShowLyrics = onShowLyrics,
+                    isLoadingMore = isLoadingMore,
+                    loadMoreError = loadMoreError,
+                    onLoadMore = onLoadMore,
                 )
             }
         }
@@ -349,6 +361,9 @@ private fun ResultsBody(
     onOpenArtist: (DiscoveryArtist) -> Unit,
     onRetry: () -> Unit,
     onShowLyrics: () -> Unit,
+    isLoadingMore: Boolean,
+    loadMoreError: String?,
+    onLoadMore: () -> Unit,
 ) {
     val columns = contentGridColumns(windowWidth).coerceAtMost(6).coerceAtLeast(2)
 
@@ -381,6 +396,20 @@ private fun ResultsBody(
                             )
                         },
                     )
+                }
+            }
+            if (results.continuation != null) {
+                if (loadMoreError != null) {
+                    CategoryMessage("Couldn't load more songs: $loadMoreError", onLoadMore)
+                } else {
+                    Box(modifier = Modifier.padding(top = 4.dp)) {
+                        PillButton(
+                            text = if (isLoadingMore) "Loading more…" else "Load more songs",
+                            compact = true,
+                            enabled = !isLoadingMore,
+                            onClick = onLoadMore,
+                        )
+                    }
                 }
             }
         }
@@ -703,7 +732,7 @@ private fun PlaylistResultCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PartialFailureBanner(text: String, onRetry: () -> Unit) {
+internal fun PartialFailureBanner(text: String, onRetry: () -> Unit) {
     val shape = RoundedCornerShape(VeluneSpacing.sm)
     Row(
         modifier = Modifier

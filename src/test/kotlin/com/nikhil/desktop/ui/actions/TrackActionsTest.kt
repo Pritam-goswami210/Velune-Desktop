@@ -36,6 +36,33 @@ class TrackActionsTest {
     }
 
     @Test
+    fun albumAndArtistTargetsUseProviderIdsOnly() {
+        val withIds = track().copy(
+            album = DesktopTrack.DesktopAlbum(id = "MPREb_1", title = "Album One"),
+            thumbnailUrl = "https://thumb",
+            artists = listOf(
+                DesktopTrack.DesktopArtist(id = null, name = "No Id"),
+                DesktopTrack.DesktopArtist(id = "UC_1", name = "Artist One"),
+            ),
+        )
+        val album = albumDetailTarget(withIds)
+        assertEquals("MPREb_1", album?.browseId)
+        assertEquals("Album One", album?.title)
+        assertEquals("No Id", album?.artistName)
+        val artist = artistDetailTarget(withIds)
+        assertEquals("UC_1", artist?.id)
+        assertEquals("Artist One", artist?.name)
+
+        assertNull(albumDetailTarget(track()))
+        assertNull(
+            artistDetailTarget(
+                track().copy(artists = listOf(DesktopTrack.DesktopArtist(id = null, name = "No Id"))),
+            ),
+        )
+        assertNull(albumDetailTarget(track().copy(album = DesktopTrack.DesktopAlbum("", "Untitled"))))
+    }
+
+    @Test
     fun playlistNameValidationMirrorsStoreRules() {
         assertEquals("Playlist name cannot be empty", playlistNameError(""))
         assertEquals("Playlist name cannot be empty", playlistNameError("   "))

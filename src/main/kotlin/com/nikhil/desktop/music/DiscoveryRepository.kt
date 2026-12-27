@@ -78,8 +78,11 @@ data class DiscoveryArtistDetail(
 data class ExploreContent(
     val newReleaseAlbums: List<DiscoveryAlbum> = emptyList(),
     val homeSections: List<DiscoverySection> = emptyList(),
+    /** Sources whose provider request failed while the other may have succeeded. */
+    val failedSources: List<String> = emptyList(),
 ) {
     val isEmpty: Boolean get() = newReleaseAlbums.isEmpty() && homeSections.isEmpty()
+    val allFailed: Boolean get() = failedSources.size >= 2
 }
 
 fun AlbumItem.toDiscoveryAlbum(): DiscoveryAlbum = DiscoveryAlbum(
@@ -350,23 +353,27 @@ class DiscoveryRepository(
             .take(10)
     }
 
-    override suspend fun newReleaseAlbums(): List<DiscoveryAlbum> = safeList {
+    private suspend fun newReleaseAlbumsOrThrow(): List<DiscoveryAlbum> {
         ensureSession()
-        gateway.newReleaseAlbums()
+        return gateway.newReleaseAlbums()
             .filter { it.title.isNotBlank() && it.browseId.isNotBlank() }
             .distinctBy { it.browseId }
             .take(24)
     }
 
-    override suspend fun homeSections(): List<DiscoverySection> = safeList {
+    override suspend fun newReleaseAlbums(): List<DiscoveryAlbum> = safeList { newReleaseAlbumsOrThrow() }
+
+    private suspend fun homeSectionsOrThrow(): List<DiscoverySection> {
         ensureSession()
-        gateway.homeSections()
+        return gateway.homeSections()
             .mapNotNull { section ->
                 val tracks = section.tracks.distinctBy { it.id }
                 if (tracks.isEmpty()) null else section.copy(tracks = tracks)
             }
             .take(4)
     }
+
+    override suspend fun homeSections(): List<DiscoverySection> = safeList { homeSectionsOrThrow() }
 
     suspend fun albumTracks(browseId: String): List<DesktopTrack> = safeList {
         ensureSession()
@@ -417,10 +424,27 @@ class DiscoveryRepository(
         null
     }
 
+    private suspend fun <T> capture(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     suspend fun exploreContent(): ExploreContent = coroutineScope {
-        val albums = async { newReleaseAlbums() }
-        val sections = async { homeSections() }
-        ExploreContent(newReleaseAlbums = albums.await(), homeSections = sections.await())
+        val albums = async { capture { newReleaseAlbumsOrThrow() } }
+        val sections = async { capture { homeSectionsOrThrow() } }
+        val albumResult = albums.await()
+        val sectionResult = sections.await()
+        ExploreContent(
+            newReleaseAlbums = albumResult.getOrDefault(emptyList()),
+            homeSections = sectionResult.getOrDefault(emptyList()),
+            failedSources = buildList {
+                if (albumResult.isFailure) add("New releases")
+                if (sectionResult.isFailure) add("Home picks")
+            },
+        )
     }
 
     /** Real YouTube Music mood/genre titles used as browse-category shortcuts on Search. */

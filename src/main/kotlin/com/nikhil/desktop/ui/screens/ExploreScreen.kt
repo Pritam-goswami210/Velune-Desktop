@@ -148,6 +148,12 @@ fun ExploreScreen(
                 actionLabel = "Retry",
                 onAction = { refreshKey++ },
             )
+            loaded != null && loaded.allFailed -> ExploreEmpty(
+                title = "Explore didn't load",
+                description = "YouTube Music could not be reached for ${loaded.failedSources.joinToString(" or ")}. Check your connection and retry.",
+                actionLabel = "Retry",
+                onAction = { refreshKey++ },
+            )
             loaded == null || loaded.isEmpty -> ExploreEmpty(
                 title = "Nothing to explore right now",
                 description = "YouTube Music returned no new releases or home picks. Check your connection and retry.",
@@ -155,6 +161,12 @@ fun ExploreScreen(
                 onAction = { refreshKey++ },
             )
             else -> {
+                if (loaded.failedSources.isNotEmpty()) {
+                    PartialFailureBanner(
+                        text = "Couldn't load ${loaded.failedSources.joinToString(" or ")} from YouTube Music.",
+                        onRetry = { refreshKey++ },
+                    )
+                }
                 if (loaded.newReleaseAlbums.isNotEmpty()) {
                     SectionHeading(
                         label = "New releases",

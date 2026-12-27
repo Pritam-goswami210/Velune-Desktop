@@ -17,6 +17,6 @@ data class TrackActionHandlers(
     val onCreatePlaylistWithTrack: (name: String, track: DesktopTrack) -> Unit = { _, _ -> },
     val onToggleSave: (DesktopTrack) -> Unit = {},
     val onViewAlbum: (DesktopTrack) -> Unit = {},
-    val onPlayArtist: (DesktopTrack) -> Unit = {},
+    val onViewArtist: (DesktopTrack) -> Unit = {},
     val onNotice: (String) -> Unit = {},
 )

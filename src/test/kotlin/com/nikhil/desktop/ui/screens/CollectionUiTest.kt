@@ -22,7 +22,7 @@ class CollectionUiTest {
     )
 
     @Test
-    fun tabsExposeOnlyRealLibraryCollectionsWithCounts() {
+    fun tabsExposeRealLibraryCollectionsWithCounts() {
         val data = LibraryData(
             tracks = mapOf("a" to track("a")),
             savedTracks = listOf(SavedTrack("a", 1)),
@@ -31,8 +31,28 @@ class CollectionUiTest {
             playlists = listOf(Playlist("pl-1", "Mix", listOf("a"), 1, 1)),
         )
         val tabs = libraryTabsFor(data)
-        assertEquals(listOf("Saved songs", "Playlists"), tabs.map { it.label })
-        assertEquals(listOf(1, 1), tabs.map { it.count })
+        assertEquals(
+            listOf(LibraryTabKey.SavedSongs, LibraryTabKey.Albums, LibraryTabKey.Artists, LibraryTabKey.Playlists),
+            tabs.map { it.key },
+        )
+        assertEquals(listOf("Saved songs", "Albums", "Artists", "Playlists"), tabs.map { it.label })
+        assertEquals(listOf(1, 1, 1, 1), tabs.map { it.count })
+    }
+
+    @Test
+    fun savedAlbumsAndFollowedArtistsAreNewestFirst() {
+        val data = LibraryData(
+            savedAlbums = listOf(
+                SavedAlbum("al-1", "Older", "Artist", null, 1),
+                SavedAlbum("al-2", "Newer", "Artist", null, 2),
+            ),
+            followedArtists = listOf(
+                FollowedArtist("ar-1", "Older", null, 1),
+                FollowedArtist("ar-2", "Newer", null, 2),
+            ),
+        )
+        assertEquals(listOf("al-2", "al-1"), savedAlbumsForLibrary(data).map { it.id })
+        assertEquals(listOf("ar-2", "ar-1"), followedArtistsForLibrary(data).map { it.id })
     }
 
     @Test

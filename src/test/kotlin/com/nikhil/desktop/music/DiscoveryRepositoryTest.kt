@@ -169,6 +169,29 @@ class DiscoveryRepositoryTest {
         val content = repo(gateway).exploreContent()
         assertEquals(listOf("Release One"), content.newReleaseAlbums.map { it.title })
         assertEquals(1, content.homeSections.size)
+        assertTrue(content.failedSources.isEmpty())
+        assertTrue(!content.allFailed)
+    }
+
+    @Test
+    fun exploreContentReportsPartialAndTotalProviderFailures(): Unit = runBlocking {
+        val gateway = FakeGateway()
+        gateway.releasesFn = { throw IllegalStateException("releases down") }
+        gateway.homeFn = { listOf(DiscoverySection("Shelf", listOf(track("a")))) }
+        val partial = repo(gateway).exploreContent()
+        assertEquals(listOf("Shelf"), partial.homeSections.map { it.title })
+        assertTrue(partial.newReleaseAlbums.isEmpty())
+        assertEquals(listOf("New releases"), partial.failedSources)
+        assertTrue(!partial.allFailed && !partial.isEmpty)
+
+        gateway.homeFn = { throw IllegalStateException("home down") }
+        val total = repo(gateway).exploreContent()
+        assertTrue(total.isEmpty)
+        assertEquals(listOf("New releases", "Home picks"), total.failedSources)
+        assertTrue(total.allFailed)
+
+        gateway.releasesFn = { throw CancellationException("cancelled") }
+        assertFailsWith<CancellationException> { repo(gateway).exploreContent() }
     }
 
     @Test
