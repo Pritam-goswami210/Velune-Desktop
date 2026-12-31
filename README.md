@@ -20,11 +20,11 @@
 
 | Home — "Listen again" and "Recently played" |
 | --- |
-| ![Home screen](docs/screenshots/home.png) |
+| ![Home screen](docs/screenshots/v2-home-discovery.png) |
 
 | Search results with the now-playing bar | Expanded Now Playing |
 | --- | --- |
-| ![Search results and now-playing bar](docs/screenshots/now-playing-bar.png) | ![Expanded Now Playing](docs/screenshots/now-playing.png) |
+| ![Search results and now-playing bar](docs/screenshots/v2-phase7-search-results.png) | ![Expanded Now Playing](docs/screenshots/v2-now-playing-normal.png) |
 
 ---
 
@@ -35,6 +35,23 @@ Velune Desktop is the Windows companion of the [Velune](https://github.com/nikhi
 It talks directly to YouTube Music through the shared `innertube` Kotlin module and keeps your library, playlists, history and settings locally as JSON under `%APPDATA%\Velune`.
 
 ---
+
+## Original Project and Credits
+
+Velune Desktop is built on the foundation of **[Velune](https://github.com/nikhilvishwakarma00/Velune)**, the open-source Android YouTube Music client created and maintained by **Nikhil Vishwakarma**.
+
+The original Velune project — built with Kotlin and Jetpack Compose for Android — provided the technical foundation for important backend functionality in this desktop implementation. Its original architecture, backend implementation, and the shared `innertube` YouTube Music client module helped us understand and implement the desktop application's backend, particularly the InnerTube API integration, stream resolution, and YouTube Music client architecture that this desktop port depends on.
+
+This desktop implementation was inspired by Velune and would not have been possible without the original project's open-source work.
+
+- **Original project**: [Velune](https://github.com/nikhilvishwakarma00/Velune) by Nikhil Vishwakarma
+- **Original repository**: https://github.com/nikhilvishwakarma00/Velune
+- **License**: The original Velune project is open source; Velune Desktop is also licensed under GPL-3.0 (see [LICENSE](LICENSE)).
+
+Velune Desktop is an independent desktop port and is not affiliated with, endorsed by, or sponsored by Nikhil Vishwakarma or the original Velune project maintainers.
+
+---
+
 
 ## Features
 
@@ -50,6 +67,7 @@ It talks directly to YouTube Music through the shared `innertube` Kotlin module 
 | **History** | Listening history with timestamps, "Play recent", remove entries and clear history. |
 | **Stats** | Listening activity for the last 14 days with top tracks and top artists. |
 | **Settings** | Optional InnerTube PoTokens (player, GVS, web-client toggle), save/clear tokens, and the on-disk storage folder. |
+| **GitHub Hub** | Browse repository status, releases and update checks; download release assets with SHA-256 verification when a checksum is published; open prefilled bug/feature issue forms in your browser. |
 | **Track actions (expanded player)** | Save/remove, share track, play next and add to queue. |
 | **Persistence** | Automatic JSON persistence (`library.json`, `settings.json`) with atomic writes and recovery from corrupt files. |
 | **UI** | Dark, responsive layout (sidebar switches to a rail and then collapses as the window narrows), custom Canvas icon set, hover scale on track items, focus rings and accessibility descriptions. |
@@ -67,7 +85,7 @@ It talks directly to YouTube Music through the shared `innertube` Kotlin module 
 | Lyrics | LRCLIB HTTP provider (`lyrics/` package), wired to the Lyrics screen |
 | Persistence | kotlinx.serialization JSON files in the app data directory |
 | Build | Gradle 9.3.1 (wrapper included), Compose Desktop packaging (`jpackage` + WiX) |
-| Tests | `kotlin("test")` — 149 tests across 21 suites |
+| Tests | `kotlin("test")` - 284 tests across 41 suites |
 
 ---
 
@@ -158,8 +176,15 @@ Velune-Desktop/
 ### Download the Windows installer
 
 1. Open the [Releases](https://github.com/Pritam-goswami210/Velune-Desktop/releases) page.
-2. Download `Velune-1.0.0.exe`.
-3. Run it. The installer lets you pick a destination folder (default: `%LOCALAPPDATA%\Velune`) and creates a Start-menu entry. No administrator rights are required.
+2. Download `Velune-2.1.0.exe` and, when present, `SHA256SUMS.txt`.
+3. Verify the checksum before running:
+   ```powershell
+   Get-FileHash .\Velune-2.1.0.exe -Algorithm SHA256
+   ```
+   Compare the lowercase hash with the entry for `Velune-2.1.0.exe` in `SHA256SUMS.txt`.
+4. Run it. The installer lets you pick a destination folder (default: `%LOCALAPPDATA%\Velune`) and creates a Start-menu entry. No administrator rights are required.
+
+**Note:** the Windows installer is **not code-signed**. Windows SmartScreen may show an "unknown publisher" warning; only proceed after verifying the published SHA-256 checksum.
 
 ### Requirements
 

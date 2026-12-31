@@ -116,11 +116,29 @@ class ArtworkLoader(
         /** Process-wide loader backed by the user's data directory. */
         val app: ArtworkLoader by lazy { ArtworkLoader(VelunePaths.dataDir().resolve("artwork-cache")) }
 
+        /** Only HTTPS images from known YouTube/Google artwork CDNs are fetched. */
+        internal fun isAllowedArtworkUrl(url: String): Boolean {
+            val uri = try {
+                URI(url.trim())
+            } catch (_: Exception) {
+                return false
+            }
+            if (uri.scheme != "https" || uri.userInfo != null) return false
+            val host = uri.host?.lowercase() ?: return false
+            return host == "ytimg.com" ||
+                host.endsWith(".ytimg.com") ||
+                host == "googleusercontent.com" ||
+                host.endsWith(".googleusercontent.com") ||
+                host.endsWith(".ggpht.com")
+        }
+
         internal fun normalizeArtworkUrl(thumbnailUrl: String?, videoId: String? = null): String? {
-            val raw = thumbnailUrl?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-                ?: videoId?.trim()?.takeIf { it.isNotEmpty() }
-                    ?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+            val fromThumb = thumbnailUrl?.trim()?.takeIf { isAllowedArtworkUrl(it) }
+            val raw = fromThumb ?: videoId?.trim()
+                ?.takeIf { Regex("[A-Za-z0-9_-]{1,64}").matches(it) }
+                ?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
                 ?: return null
+            if (!isAllowedArtworkUrl(raw)) return null
             if (!raw.contains("googleusercontent.com") && !raw.contains("ggpht.com")) return raw
             val idx = raw.indexOf('=')
             if (idx <= 0) return raw
@@ -134,35 +152,100 @@ class ArtworkLoader(
     }
 }
 
-private fun decodeArtwork(bytes: ByteArray): ImageBitmap = bytes.decodeToImageBitmap()
+/** Pixel limits guard against decompression bombs in downloaded artwork. */
+private const val MAX_IMAGE_DIMENSION = 10_000
+private const val MAX_IMAGE_PIXELS = 50_000_000L
+
+internal fun imageDimensionsWithinLimit(bytes: ByteArray): Boolean {
+    val dims = readImageDimensions(bytes) ?: return true
+    val (w, h) = dims
+    return w in 1..MAX_IMAGE_DIMENSION && h in 1..MAX_IMAGE_DIMENSION && w.toLong() * h.toLong() <= MAX_IMAGE_PIXELS
+}
+
+private fun readImageDimensions(bytes: ByteArray): Pair<Int, Int>? {
+    fun u8(i: Int) = bytes[i].toInt() and 0xFF
+    fun be16(i: Int) = (u8(i) shl 8) or u8(i + 1)
+    fun be32(i: Int) = (u8(i) shl 24) or (u8(i + 1) shl 16) or (u8(i + 2) shl 8) or u8(i + 3)
+    // PNG: signature + IHDR chunk
+    if (bytes.size >= 24 && u8(0) == 0x89 && u8(1) == 0x50 && u8(2) == 0x4E && u8(3) == 0x47) {
+        return be32(16) to be32(20)
+    }
+    // GIF
+    if (bytes.size >= 10 && u8(0) == 'G'.code && u8(1) == 'I'.code && u8(2) == 'F'.code) {
+        val w = u8(6) or (u8(7) shl 8)
+        val h = u8(8) or (u8(9) shl 8)
+        return w to h
+    }
+    // JPEG: find a Start Of Frame marker
+    if (bytes.size >= 4 && u8(0) == 0xFF && u8(1) == 0xD8) {
+        var i = 2
+        while (i + 8 < bytes.size) {
+            if (u8(i) != 0xFF) { i++; continue }
+            val marker = u8(i + 1)
+            if (marker == 0xD8 || marker == 0x01 || marker in 0xD0..0xD7) { i += 2; continue }
+            if (marker == 0xD9 || marker == 0xDA) return null
+            val length = be16(i + 2)
+            if (length < 2) return null
+            if (marker in 0xC0..0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
+                val h = be16(i + 5)
+                val w = be16(i + 7)
+                return w to h
+            }
+            i += 2 + length
+        }
+        return null
+    }
+    return null
+}
+
+private fun decodeArtwork(bytes: ByteArray): ImageBitmap {
+    if (!imageDimensionsWithinLimit(bytes)) throw IllegalArgumentException("Image dimensions exceed the safety limit")
+    return bytes.decodeToImageBitmap()
+}
 
 private fun fetchArtworkBytes(url: String): ByteArray? {
-    val connection = URI(url).toURL().openConnection() as HttpURLConnection
-    return try {
-        connection.connectTimeout = 5_000
-        connection.readTimeout = 8_000
-        connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", ArtworkLoader.USER_AGENT)
-        connection.setRequestProperty("Accept", "image/avif,image/webp,image/*,*/*;q=0.8")
-        if (connection.responseCode !in 200..299) return null
-        if (connection.contentLengthLong > ArtworkLoader.MAX_ARTWORK_BYTES) return null
-        connection.inputStream.use { input ->
-            val out = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(16 * 1024)
-            var total = 0
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                total += read
-                if (total > ArtworkLoader.MAX_ARTWORK_BYTES) return null
-                out.write(buffer, 0, read)
+    var current = url
+    var redirects = 0
+    while (true) {
+        if (!ArtworkLoader.isAllowedArtworkUrl(current)) return null
+        val connection = URI(current).toURL().openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 8_000
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("User-Agent", ArtworkLoader.USER_AGENT)
+            connection.setRequestProperty("Accept", "image/avif,image/webp,image/*,*/*;q=0.8")
+            val code = connection.responseCode
+            if (code in 300..399) {
+                if (++redirects > 3) return null
+                val location = connection.getHeaderField("Location") ?: return null
+                val next = URI(current).resolve(location.trim()).toString()
+                if (!ArtworkLoader.isAllowedArtworkUrl(next)) return null
+                current = next
+                continue
             }
-            out.toByteArray()
+            if (code !in 200..299) return null
+            if (connection.contentLengthLong > ArtworkLoader.MAX_ARTWORK_BYTES) return null
+            val input = connection.inputStream
+            try {
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) return out.toByteArray()
+                    total += read
+                    if (total > ArtworkLoader.MAX_ARTWORK_BYTES) return null
+                    out.write(buffer, 0, read)
+                }
+            } finally {
+                runCatching { input.close() }
+            }
+        } catch (_: Throwable) {
+            return null
+        } finally {
+            runCatching { connection.disconnect() }
         }
-    } catch (_: Throwable) {
-        null
-    } finally {
-        runCatching { connection.disconnect() }
     }
 }
 

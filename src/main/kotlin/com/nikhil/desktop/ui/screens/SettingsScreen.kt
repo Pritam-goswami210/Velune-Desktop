@@ -48,6 +48,7 @@ fun SettingsScreen(
     dataDir: String,
     onUpdate: (AppSettings) -> Unit,
     onClearTokens: () -> Unit,
+    onOpenGitHubHub: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var savedNote by remember { mutableStateOf<String?>(null) }
@@ -69,6 +70,14 @@ fun SettingsScreen(
         SettingRow("UI stack", "Compose Multiplatform (JVM) · Material 3 · dark only")
         SettingRow("Playback engine", "LibVLC via vlcj 4.8.0 (using local VLC installation)")
         SettingRow("Music sources", "YouTube Music via InnerTube (:innertube module)")
+
+        SettingRowAction("GitHub Hub", "Repository, releases, updates, and feedback on GitHub") {
+            PillButton(
+                text = "Open GitHub Hub",
+                compact = true,
+                onClick = onOpenGitHubHub,
+            )
+        }
 
         SettingsSection("Appearance")
         SettingRow("Theme", "Reference dark surfaces (#0C0F0D / #171B18), volt accent #C7F36B")

@@ -1,6 +1,8 @@
 package com.nikhil.desktop.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -42,13 +44,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nikhil.desktop.model.DesktopTrack
 import com.nikhil.desktop.player.PlayGlyph
 import com.nikhil.desktop.player.PlaybackController
@@ -71,7 +77,10 @@ import com.nikhil.desktop.storage.Playlist
 import com.nikhil.desktop.storage.VeluneStore
 import com.nikhil.desktop.ui.actions.TrackActionsMenu
 import com.nikhil.desktop.ui.actions.copyTrackLink
+import com.nikhil.desktop.ui.components.AmbientArtwork
+import com.nikhil.desktop.ui.components.AmbientMode
 import com.nikhil.desktop.ui.components.CloseIcon
+import com.nikhil.desktop.ui.components.DynamicBackdrop
 import com.nikhil.desktop.ui.components.IconButton
 import com.nikhil.desktop.ui.components.LyricsIcon
 import com.nikhil.desktop.ui.components.MoonIcon
@@ -87,6 +96,7 @@ import com.nikhil.desktop.ui.components.ShareIcon
 import com.nikhil.desktop.ui.components.ShuffleIcon
 import com.nikhil.desktop.ui.components.TrackArtwork
 import com.nikhil.desktop.ui.components.focusedRing
+import com.nikhil.desktop.ui.components.rememberAmbientArtwork
 import com.nikhil.desktop.ui.player.VolumeControl
 import com.nikhil.desktop.ui.theme.VeluneElevation
 import com.nikhil.desktop.ui.theme.VelunePalette
@@ -166,12 +176,18 @@ fun NowPlayingScreen(
         else -> "Sleep timer"
     }
     val wide = isWideNowPlaying(windowWidth)
+    val ambience = rememberAmbientArtwork(track)
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(VelunePalette.Background),
     ) {
+        DynamicBackdrop(
+            artwork = ambience,
+            modifier = Modifier.matchParentSize(),
+            mode = AmbientMode.NowPlaying,
+        )
         val viewportHeight = maxHeight
         val artworkSize = nowPlayingArtworkSize(windowWidth, viewportHeight)
         val tight = nowPlayingTightHeight(viewportHeight)
@@ -254,7 +270,7 @@ fun NowPlayingScreen(
                             horizontalArrangement = Arrangement.spacedBy(if (tight) 28.dp else 48.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ArtworkHero(track = track, size = artworkSize)
+                            ArtworkHero(track = track, size = artworkSize, ambience = ambience)
                             Column(modifier = Modifier.weight(1f)) {
                                 TrackIdentity(
                                     track = track,
@@ -322,7 +338,7 @@ fun NowPlayingScreen(
                                 .padding(top = VeluneSpacing.xs),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            ArtworkHero(track = track, size = artworkSize)
+                            ArtworkHero(track = track, size = artworkSize, ambience = ambience)
                             TrackIdentity(
                                 track = track,
                                 isSaved = isSaved,
@@ -399,20 +415,72 @@ fun NowPlayingScreen(
 private fun progressOf(positionMs: Long, durationMs: Long): Float =
     if (durationMs > 0) positionMs.toFloat() / durationMs.toFloat() else 0f
 
-/** Large square artwork with restrained card elevation and a hairline edge. */
+/**
+ * Principal visual anchor: square artwork with a restrained artwork-coloured glow, deep
+ * grounded shadow and a subtle top-edge light. New tracks ease in without a flash.
+ */
 @Composable
-private fun ArtworkHero(track: DesktopTrack, size: Dp, modifier: Modifier = Modifier) {
+private fun ArtworkHero(
+    track: DesktopTrack,
+    size: Dp,
+    ambience: AmbientArtwork,
+    modifier: Modifier = Modifier,
+) {
     val shape = RoundedCornerShape(VeluneRadius.panelLarge)
+    val glow by animateColorAsState(ambience.palette.primary, tween(1200), label = "artworkGlow")
+    val rim by animateColorAsState(ambience.palette.secondary, tween(1200), label = "artworkRim")
+    var entered by remember(track.id) { mutableStateOf(false) }
+    LaunchedEffect(track.id) { entered = true }
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.55f,
+        animationSpec = tween(420),
+        label = "artworkEnterAlpha",
+    )
+    val enterScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.97f,
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
+        label = "artworkEnterScale",
+    )
     Box(
         modifier = modifier
             .size(size)
+            .drawBehind {
+                val radius = this.size.maxDimension * 0.88f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to glow.copy(alpha = 0.34f),
+                        0.5f to glow.copy(alpha = 0.12f),
+                        1f to Color.Transparent,
+                        center = center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+                // Low secondary rim light grounds the artwork without competing with it.
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to rim.copy(alpha = 0.12f),
+                        1f to Color.Transparent,
+                        center = Offset(center.x, this.size.height * 0.92f),
+                        radius = this.size.maxDimension * 0.62f,
+                    ),
+                    radius = this.size.maxDimension * 0.62f,
+                    center = Offset(center.x, this.size.height * 0.92f),
+                )
+            }
+            .graphicsLayer {
+                alpha = enterAlpha
+                scaleX = enterScale
+                scaleY = enterScale
+            }
             .shadow(
-                elevation = VeluneElevation.card,
+                elevation = VeluneElevation.card + 18.dp,
                 shape = shape,
-                ambientColor = VelunePalette.ShadowCard,
-                spotColor = VelunePalette.ShadowCard,
+                ambientColor = Color.Black.copy(alpha = 0.72f),
+                spotColor = Color.Black.copy(alpha = 0.55f),
             )
-            .border(VeluneSizing.border, VelunePalette.BorderSoft, shape),
+            .border(VeluneSizing.border, VelunePalette.BorderSoft.copy(alpha = 0.7f), shape),
     ) {
         TrackArtwork(
             url = track.artworkUrl,
@@ -441,7 +509,7 @@ private fun TrackIdentity(
     ) {
         Text(
             text = track.title,
-            style = VeluneType.ScreenTitle,
+            style = VeluneType.ScreenTitle.copy(fontSize = 32.sp, lineHeight = 38.sp),
             color = VelunePalette.OnSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -450,20 +518,20 @@ private fun TrackIdentity(
         )
         Text(
             text = track.artistDisplay.ifBlank { "Unknown artist" },
-            style = VeluneType.Subheading,
+            style = VeluneType.Subheading.copy(fontSize = 16.sp),
             color = VelunePalette.TextSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = align,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = if (compact) VeluneSpacing.xxs else VeluneSpacing.xs),
+                .padding(top = VeluneSpacing.xs),
         )
         val albumTitle = track.album?.title
         if (!albumTitle.isNullOrBlank()) {
             Text(
                 text = albumTitle,
-                style = VeluneType.Caption,
+                style = VeluneType.Small,
                 color = VelunePalette.TextTertiary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -473,11 +541,14 @@ private fun TrackIdentity(
                     .padding(top = VeluneSpacing.xxs),
             )
         }
-        Row(modifier = Modifier.padding(top = if (compact) VeluneSpacing.sm else VeluneSpacing.md)) {
+        Row(
+            modifier = Modifier.padding(top = if (compact) VeluneSpacing.sm else VeluneSpacing.md),
+            horizontalArrangement = if (centered) Arrangement.Center else Arrangement.Start,
+        ) {
             SaveToggleButton(
                 isSaved = isSaved,
                 onToggle = onToggleSave,
-                size = if (compact) 34.dp else 40.dp,
+                size = if (compact) 34.dp else 38.dp,
                 iconSize = if (compact) 16.dp else 18.dp,
             )
         }
@@ -549,8 +620,8 @@ private fun ProgressRail(
         animationSpec = tween(120),
         label = "seekFill",
     )
-    val railHeight = if (active) 6.dp else 4.dp
-    val thumbSize = if (active) 14.dp else 10.dp
+    val railHeight = if (active) 7.dp else 5.dp
+    val thumbSize = if (active) 15.dp else 11.dp
 
     Box(
         modifier = modifier
@@ -685,6 +756,16 @@ private fun PlayPauseButton(
         animationSpec = tween(120),
         label = "playPause",
     )
+    val discScale by animateFloatAsState(
+        targetValue = when {
+            loading -> 1f
+            pressed -> 0.93f
+            hovered || focused -> 1.06f
+            else -> 1f
+        },
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "playPauseScale",
+    )
 
     TooltipArea(
         tooltip = {
@@ -703,6 +784,23 @@ private fun PlayPauseButton(
         Box(
             modifier = modifier
                 .size(64.dp)
+                .graphicsLayer {
+                    scaleX = discScale
+                    scaleY = discScale
+                }
+                .drawBehind {
+                    val radius = this.size.minDimension * 1.05f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0f to background.copy(alpha = if (hovered || focused) 0.36f else 0.22f),
+                            1f to Color.Transparent,
+                            center = center,
+                            radius = radius,
+                        ),
+                        radius = radius,
+                        center = center,
+                    )
+                }
                 .background(background, CircleShape)
                 .then(focusedRing(focused, CircleShape))
                 .focusable(interactionSource = interactionSource)
@@ -861,8 +959,13 @@ private fun SupportingActions(
     onViewArtist: (DesktopTrack) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val dockShape = RoundedCornerShape(VeluneRadius.panelLarge)
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .background(VelunePalette.SurfaceMid.copy(alpha = 0.55f), dockShape)
+            .border(VeluneSizing.border, VelunePalette.BorderSoft.copy(alpha = 0.8f), dockShape)
+            .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {

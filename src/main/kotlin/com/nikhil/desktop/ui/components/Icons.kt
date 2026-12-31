@@ -656,3 +656,33 @@ fun ArrowDownIcon(color: Color, iconSize: Dp = IconSize) {
         drawLine(color, Offset(w * 0.76f, h * 0.58f), Offset(w * 0.5f, h * 0.84f), strokeWidth = IconStroke, cap = StrokeCap.Round)
     }
 }
+
+/** GitHub octocat-style mark (hand-drawn, monochrome). */
+@Composable
+fun GitHubIcon(color: Color, iconSize: Dp = IconSize) {
+    Canvas(modifier = Modifier.size(iconSize)) {
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        val r = w * 0.42f
+        // Outer circle
+        drawCircle(color, center = Offset(cx, cy), radius = r, style = Stroke(width = IconStroke, cap = StrokeCap.Round))
+        // Inner shape — simplified octocat head
+        val innerR = w * 0.26f
+        drawCircle(color, center = Offset(cx, cy - h * 0.08f), radius = innerR, style = Stroke(width = IconStroke, cap = StrokeCap.Round))
+        // Eyes
+        drawCircle(color, center = Offset(cx - w * 0.11f, cy - h * 0.14f), radius = w * 0.03f)
+        drawCircle(color, center = Offset(cx + w * 0.11f, cy - h * 0.14f), radius = w * 0.03f)
+        // Mouth
+        drawArc(
+            color = color,
+            startAngle = 200f,
+            sweepAngle = -140f,
+            useCenter = false,
+            topLeft = Offset(cx - w * 0.09f, cy - h * 0.02f),
+            size = androidx.compose.ui.geometry.Size(w * 0.18f, h * 0.18f),
+            style = Stroke(width = IconStroke, cap = StrokeCap.Round),
+        )
+    }
+}

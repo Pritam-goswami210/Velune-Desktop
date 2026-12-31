@@ -541,24 +541,36 @@ class MusicRepository(
 
         /** Validates a candidate stream URL with a ranged GET; 403 or unexpected status fails. */
         fun probeStream(probe: StreamProbe): Boolean {
-            if (!probe.url.startsWith("http://") && !probe.url.startsWith("https://")) return false
-            var connection: HttpURLConnection? = null
-            return try {
-                connection = URL(probe.url).openConnection() as HttpURLConnection
-                connection.requestMethod = "GET"
-                connection.connectTimeout = 5_000
-                connection.readTimeout = 5_000
-                connection.instanceFollowRedirects = true
-                connection.setRequestProperty("Range", "bytes=0-0")
-                if (probe.userAgent.isNotBlank()) connection.setRequestProperty("User-Agent", probe.userAgent)
-                probe.origin?.let { connection.setRequestProperty("Origin", it) }
-                probe.referer?.let { connection.setRequestProperty("Referer", it) }
-                val code = connection.responseCode
-                code in 200..399 || code == 416
-            } catch (_: Exception) {
-                false
-            } finally {
-                connection?.disconnect()
+            var current = try { URI(probe.url) } catch (_: Exception) { return false }
+            var redirects = 0
+            while (true) {
+                if (current.scheme != "https" || current.host.isNullOrBlank() || current.userInfo != null) return false
+                var connection: HttpURLConnection? = null
+                try {
+                    connection = current.toURL().openConnection() as HttpURLConnection
+                    connection.requestMethod = "GET"
+                    connection.connectTimeout = 5_000
+                    connection.readTimeout = 5_000
+                    connection.instanceFollowRedirects = false
+                    connection.setRequestProperty("Range", "bytes=0-0")
+                    if (probe.userAgent.isNotBlank()) connection.setRequestProperty("User-Agent", probe.userAgent)
+                    probe.origin?.let { connection.setRequestProperty("Origin", it) }
+                    probe.referer?.let { connection.setRequestProperty("Referer", it) }
+                    val code = connection.responseCode
+                    if (code in 300..399) {
+                        if (++redirects > 5) return false
+                        val location = connection.getHeaderField("Location") ?: return false
+                        val next = current.resolve(location.trim()) ?: return false
+                        if (next.scheme != "https" || next.host.isNullOrBlank() || next.userInfo != null) return false
+                        current = next
+                        continue
+                    }
+                    return code in 200..299 || code == 416
+                } catch (_: Exception) {
+                    return false
+                } finally {
+                    connection?.disconnect()
+                }
             }
         }
     }

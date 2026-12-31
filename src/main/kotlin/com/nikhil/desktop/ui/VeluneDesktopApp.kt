@@ -83,6 +83,13 @@ import com.nikhil.desktop.ui.theme.VeluneDesktopTheme
 import com.nikhil.desktop.ui.theme.VelunePalette
 import com.nikhil.desktop.ui.theme.VeluneSpacing
 import com.nikhil.desktop.ui.theme.VeluneType
+import com.nikhil.desktop.github.GitHubApiClient
+import com.nikhil.desktop.github.GitHubCache
+import com.nikhil.desktop.github.GitHubHubScreen
+import com.nikhil.desktop.github.GitHubIssueService
+import com.nikhil.desktop.github.GitHubReleaseService
+import com.nikhil.desktop.github.GitHubRepositoryService
+import com.nikhil.desktop.github.GitHubUpdateService
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -153,6 +160,21 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
             com.nikhil.desktop.lyrics.LyricsController(scope = scope, repository = lyricsRepository)
         }
 
+        // GitHub integration services (public API, no authentication required).
+        val githubApi = remember { GitHubApiClient() }
+        val githubCache = remember { GitHubCache.open() }
+        val githubRepoService = remember {
+            GitHubRepositoryService(api = githubApi, cache = githubCache, scope = scope)
+        }
+        val githubReleaseService = remember {
+            GitHubReleaseService(api = githubApi, cache = githubCache, scope = scope)
+        }
+        val githubUpdateService = remember {
+            GitHubUpdateService(releaseService = githubReleaseService, scope = scope)
+        }
+        val githubIssueService = remember { GitHubIssueService() }
+
+        // GitHub integration overlay state (reuses activeOverlay).
         val libraryData by store.data.collectAsState()
         val settings by settingsStore.settings.collectAsState()
         val queue by queueManager.queue.collectAsState()
@@ -708,6 +730,7 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                         dataDir = VelunePaths.dataDir().toString(),
                                         onUpdate = { updated -> settingsStore.update { updated } },
                                         onClearTokens = { settingsStore.clearPoTokens() },
+                                        onOpenGitHubHub = { activeOverlay = DesktopDestination.GitHubHub },
                                     )
                                     else -> Box(
                                         modifier = Modifier.fillMaxSize(),
@@ -832,6 +855,13 @@ fun VeluneDesktopApp(searchFocusRequester: FocusRequester) {
                                 playbackState = playbackState,
                                 onClose = { activeOverlay = DesktopDestination.NowPlaying },
                                 onSeek = { ms -> scope.launch { controllerState.value?.seek(ms) } },
+                            )
+                            DesktopDestination.GitHubHub -> GitHubHubScreen(
+                                repoService = githubRepoService,
+                                releaseService = githubReleaseService,
+                                updateService = githubUpdateService,
+                                issueService = githubIssueService,
+                                onClose = { activeOverlay = null },
                             )
                             else -> Box(
                                 modifier = Modifier.fillMaxSize(),

@@ -22,6 +22,7 @@ sealed class DesktopDestination(
     data object NowPlaying : DesktopDestination("nowplaying", "Now Playing")
     data object Queue : DesktopDestination("queue", "Queue")
     data object Lyrics : DesktopDestination("lyrics", "Lyrics")
+    data object GitHubHub : DesktopDestination("github", "GitHub")
 }
 
 val mainDestinations: List<DesktopDestination> = listOf(
@@ -39,4 +40,5 @@ val overlayDestinations: List<DesktopDestination> = listOf(
     DesktopDestination.NowPlaying,
     DesktopDestination.Queue,
     DesktopDestination.Lyrics,
+    DesktopDestination.GitHubHub,
 )

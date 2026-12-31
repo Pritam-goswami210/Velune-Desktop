@@ -1,5 +1,6 @@
 package com.nikhil.desktop.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
@@ -49,6 +52,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -79,6 +83,7 @@ import com.nikhil.desktop.ui.components.SkeletonSectionHeader
 import com.nikhil.desktop.ui.components.SkeletonTrackShelf
 import com.nikhil.desktop.ui.components.TrackArtwork
 import com.nikhil.desktop.ui.components.TrackRow
+import com.nikhil.desktop.ui.components.formatTrackTime
 import com.nikhil.desktop.ui.components.hoverScale
 import com.nikhil.desktop.ui.layout.ResponsiveGrid
 import com.nikhil.desktop.ui.layout.homeGreeting
@@ -160,51 +165,20 @@ fun HomeScreen(
             }
 
             val greeting = remember { homeGreeting(LocalTime.now().hour) }
-            val hasRecent = content.recentQueue.isNotEmpty()
-            Text(
-                text = "Your collection".uppercase(),
-                style = VeluneType.Badge,
-                color = VelunePalette.TextTertiary,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Text(
-                text = greeting,
-                style = VeluneType.ScreenTitle,
-                color = VelunePalette.OnSurface,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            Text(
-                text = if (hasRecent) "Welcome back. Pick up where you left off." else "Your saved music, ready to play.",
-                style = VeluneType.Body,
-                color = VelunePalette.TextSecondary,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val queue = content.recentQueue.ifEmpty { content.savedQueue }
-                PillButton(
-                    text = if (hasRecent) "Play recent" else "Play saved",
-                    onClick = { queue.firstOrNull()?.let { onPlayTrack(it, queue) } },
-                    enabled = queue.isNotEmpty(),
-                    primary = true,
-                )
-                Text(
-                    text = "${content.recentQueue.size} recent · ${content.savedQueue.size} saved",
-                    style = VeluneType.Micro,
-                    color = VelunePalette.TextTertiary,
-                    modifier = Modifier.padding(start = 16.dp),
-                )
-            }
-            ShortcutRow(
-                onSearchFocus = onSearchFocus,
-                onOpenExplore = onOpenExplore,
-                onOpenLibrary = onOpenLibrary,
-                onOpenHistory = onOpenHistory,
-                modifier = Modifier.padding(top = 14.dp),
+            val heroTrack = recentEntries.firstOrNull()?.second
+                ?: content.listenAgain.firstOrNull()
+                ?: content.savedSongs.firstOrNull()
+            val queue = content.recentQueue.ifEmpty { content.savedQueue }
+            EditorialHero(
+                greeting = greeting,
+                heroTrack = heroTrack,
+                isCurrent = heroTrack?.id == currentTrackId,
+                playbackState = playbackState,
+                canPlay = queue.isNotEmpty(),
+                onResume = { queue.firstOrNull()?.let { onPlayTrack(it, queue) } },
+                onPlayHero = { track -> onPlayTrack(track, queue) },
+                recentCount = content.recentQueue.size,
+                savedCount = content.savedQueue.size,
             )
 
             if (content.listenAgain.isNotEmpty()) {
@@ -212,34 +186,28 @@ fun HomeScreen(
                     label = "Listen again",
                     subtle = if (playCounts.values.any { it > 1 }) "Your most played" else "From your history",
                 )
-                TrackShelf(
+                ListenAgainGrid(
                     tracks = content.listenAgain,
                     currentTrackId = currentTrackId,
                     playbackState = playbackState,
                     actions = resolvedActions,
+                    onShowLyrics = onShowLyrics,
                     onPlay = { track -> onPlayTrack(track, content.recentQueue) },
                 )
             }
 
             if (recentEntries.isNotEmpty()) {
                 SectionHeading(label = "Recently played", subtle = "Latest plays")
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     recentEntries.take(6).forEach { (entry, track) ->
-                        TrackRow(
+                        HomeRecentRow(
                             track = track,
                             isCurrent = track.id == currentTrackId,
                             playbackState = playbackState,
+                            playedLabel = relativePlayedLabel(entry.playedAt),
+                            actions = resolvedActions,
+                            onShowLyrics = onShowLyrics,
                             onPlay = { onPlayTrack(track, content.recentQueue) },
-                            caption = relativePlayedLabel(entry.playedAt),
-                            trailing = {
-                                HomeActionsMenu(
-                                    track = track,
-                                    actions = resolvedActions,
-                                    isCurrent = track.id == currentTrackId,
-                                    onShowLyrics = onShowLyrics,
-                                    compact = true,
-                                )
-                            },
                         )
                     }
                 }
@@ -482,40 +450,41 @@ private fun FreshHome(
     playbackState: PlaybackState,
     actions: TrackActionHandlers,
 ) {
-    Text(
-        text = "Welcome to Velune".uppercase(),
-        style = VeluneType.Badge,
-        color = VelunePalette.TextTertiary,
-        modifier = Modifier.padding(top = 4.dp),
-    )
-    Text(
-        text = "Your music, one search away.",
-        style = VeluneType.ScreenTitle,
-        color = VelunePalette.OnSurface,
-        modifier = Modifier.padding(top = 6.dp),
-    )
-    Text(
-        text = "Search YouTube Music by song or artist. Tracks you play show up here under Listen again, and songs you save fill your library.",
-        style = VeluneType.Body,
-        color = VelunePalette.TextSecondary,
-        modifier = Modifier
-            .padding(top = 8.dp)
-            .widthIn(max = 620.dp),
-    )
-    Row(
-        modifier = Modifier.padding(top = 18.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PillButton(text = "Search YouTube Music", onClick = onSearchFocus, primary = true)
-        PillButton(text = "Explore new releases", onClick = onOpenExplore)
+    HomeHero {
+        Text(
+            text = "Welcome to Velune".uppercase(),
+            style = VeluneType.Badge,
+            color = VelunePalette.TextTertiary,
+        )
+        Text(
+            text = "Your music, one search away.",
+            style = VeluneType.ScreenTitle.copy(fontSize = 36.sp, lineHeight = 42.sp),
+            color = VelunePalette.OnSurface,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Text(
+            text = "Search YouTube Music by song or artist. Tracks you play show up here under Listen again, and songs you save fill your library.",
+            style = VeluneType.Body,
+            color = VelunePalette.TextSecondary,
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .widthIn(max = 620.dp),
+        )
+        Row(
+            modifier = Modifier.padding(top = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PillButton(text = "Search YouTube Music", onClick = onSearchFocus, primary = true)
+            PillButton(text = "Explore new releases", onClick = onOpenExplore)
+        }
     }
     Column(
         modifier = Modifier
-            .padding(top = 24.dp)
+            .padding(top = 20.dp)
             .widthIn(max = 820.dp)
             .fillMaxWidth()
-            .background(VelunePalette.SurfaceMid, RoundedCornerShape(VeluneRadius.panel))
+            .background(VelunePalette.SurfaceMid.copy(alpha = 0.6f), RoundedCornerShape(VeluneRadius.panel))
             .border(VeluneSizing.border, VelunePalette.BorderSoft, RoundedCornerShape(VeluneRadius.panel))
             .padding(VeluneSpacing.xl),
     ) {
@@ -598,17 +567,510 @@ private fun ShortcutRow(
     }
 }
 
-/** Section heading: label + muted note on one line, consistent 28/12 vertical rhythm. */
+/**
+ * Editorial listening hero: greeting and resume action on the left, real featured track
+ * artwork on the right. Stable dark surfaces with a restrained Volt accent — no ambient
+ * artwork wash, no fabricated recommendations or statistics.
+ */
+@Composable
+private fun EditorialHero(
+    greeting: String,
+    heroTrack: DesktopTrack?,
+    isCurrent: Boolean,
+    playbackState: PlaybackState,
+    canPlay: Boolean,
+    onResume: () -> Unit,
+    onPlayHero: (DesktopTrack) -> Unit,
+    recentCount: Int,
+    savedCount: Int,
+) {
+    val shape = RoundedCornerShape(VeluneRadius.panelLarge)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(VelunePalette.SurfaceMid, shape)
+            .border(VeluneSizing.border, VelunePalette.BorderSoft, shape)
+            .padding(horizontal = 28.dp, vertical = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Your collection".uppercase(),
+                style = VeluneType.Badge,
+                color = VelunePalette.TextTertiary,
+            )
+            Text(
+                text = greeting,
+                style = VeluneType.ScreenTitle.copy(fontSize = 38.sp, lineHeight = 44.sp),
+                color = VelunePalette.OnSurface,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            Text(
+                text = if (heroTrack != null) {
+                    "Pick up with ${heroTrack.title}."
+                } else {
+                    "Your saved music, ready to play."
+                },
+                style = VeluneType.Caption,
+                color = VelunePalette.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Row(
+                modifier = Modifier.padding(top = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PillButton(
+                    text = if (recentCount > 0) "Play recent" else "Play saved",
+                    onClick = onResume,
+                    enabled = canPlay,
+                    primary = true,
+                )
+                Text(
+                    text = "$recentCount recent · $savedCount saved",
+                    style = VeluneType.Micro,
+                    color = VelunePalette.TextTertiary,
+                    modifier = Modifier.padding(start = 14.dp),
+                )
+            }
+        }
+        if (heroTrack != null) {
+            BoxWithConstraints(modifier = Modifier.weight(0.9f)) {
+            if (maxWidth < 300.dp) return@BoxWithConstraints
+            val featuredInteraction = remember { MutableInteractionSource() }
+            val featuredHovered by featuredInteraction.collectIsHoveredAsState()
+            val glyph = playGlyphFor(isCurrent, playbackState)
+            Row(
+                modifier = Modifier
+                    .padding(start = 28.dp)
+                    .widthIn(max = 460.dp)
+                    .hoverable(featuredInteraction)
+                    .focusable(interactionSource = featuredInteraction)
+                    .clickable(
+                        interactionSource = featuredInteraction,
+                        indication = null,
+                        onClick = { onPlayHero(heroTrack) },
+                    )
+                    .semantics {
+                        contentDescription = "Play ${heroTrack.title} by ${heroTrack.artistDisplay}"
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(104.dp)
+                        .shadow(
+                            elevation = 18.dp,
+                            shape = ArtworkShape,
+                            ambientColor = Color.Black.copy(alpha = 0.5f),
+                            spotColor = Color.Black.copy(alpha = 0.5f),
+                        ),
+                ) {
+                    TrackArtwork(
+                        url = heroTrack.artworkUrl,
+                        videoId = heroTrack.id,
+                        shape = ArtworkShape,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(
+                                VelunePalette.Background.copy(alpha = if (featuredHovered) 0.22f else 0.08f),
+                                ArtworkShape,
+                            ),
+                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                            .size(30.dp)
+                            .background(VelunePalette.Accent, CircleShape50),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PlayGlyphCanvas(glyph, glyphSize = 12.dp)
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 16.dp),
+                ) {
+                    Text(
+                        text = "LAST PLAYED".uppercase(),
+                        style = VeluneType.Micro,
+                        color = if (isCurrent) VelunePalette.Accent else VelunePalette.TextTertiary,
+                    )
+                    Text(
+                        text = heroTrack.title,
+                        style = VeluneType.Subheading,
+                        color = VelunePalette.OnSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    Text(
+                        text = heroTrack.artistDisplay.ifBlank { "Unknown artist" },
+                        style = VeluneType.Small,
+                        color = VelunePalette.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+            }
+            }
+        }
+    }
+}
+
+/** Compact hero for fresh installs — same stable foundation, no ambient artwork wash. */
+@Composable
+private fun HomeHero(
+    content: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(VeluneRadius.panelLarge)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(VelunePalette.SurfaceMid, shape)
+            .border(VeluneSizing.border, VelunePalette.BorderSoft, shape)
+            .padding(horizontal = 30.dp, vertical = 26.dp),
+    ) {
+        content()
+    }
+}
+
+/** Compact recent-play row: artwork anchor, clear title/artist/time hierarchy, aligned actions. */
+@Composable
+private fun HomeRecentRow(
+    track: DesktopTrack,
+    isCurrent: Boolean,
+    playbackState: PlaybackState,
+    playedLabel: String,
+    actions: TrackActionHandlers,
+    onShowLyrics: () -> Unit,
+    onPlay: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val glyph = playGlyphFor(isCurrent, playbackState)
+    val label = when (glyph) {
+        PlayGlyph.LOADING -> "Loading ${track.title}"
+        PlayGlyph.PAUSE -> "Pause ${track.title} by ${track.artistDisplay}"
+        PlayGlyph.PLAY -> "Play ${track.title} by ${track.artistDisplay}"
+    }
+    val rowShape = RoundedCornerShape(VeluneRadius.row)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .hoverable(interactionSource)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onPlay)
+            .background(
+                color = when {
+                    isCurrent -> VelunePalette.SurfaceElev
+                    hovered -> VelunePalette.SurfaceMid
+                    else -> Color.Transparent
+                },
+                shape = rowShape,
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .semantics { contentDescription = label },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.size(44.dp)) {
+            TrackArtwork(
+                url = track.artworkUrl,
+                videoId = track.id,
+                shape = ArtworkShape,
+                modifier = Modifier.matchParentSize(),
+            )
+            if (hovered || isCurrent) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(VelunePalette.Background.copy(alpha = 0.34f), ArtworkShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PlayGlyphCanvas(glyph, glyphSize = 15.dp)
+                }
+            }
+        }
+        Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(
+                text = track.title,
+                style = VeluneType.BodyBold,
+                color = if (isCurrent) VelunePalette.Accent else VelunePalette.OnSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = track.artistDisplay.ifBlank { "Unknown artist" },
+                style = VeluneType.Small,
+                color = VelunePalette.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Text(
+            text = playedLabel,
+            style = VeluneType.Micro,
+            color = VelunePalette.TextTertiary,
+            maxLines = 1,
+            modifier = Modifier.padding(end = 16.dp),
+        )
+        if (track.durationMs > 0) {
+            Text(
+                text = formatTrackTime(track.durationMs),
+                style = VeluneType.Timestamp,
+                color = VelunePalette.TextTertiary,
+                maxLines = 1,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+        }
+        HomeActionsMenu(
+            track = track,
+            actions = actions,
+            isCurrent = isCurrent,
+            onShowLyrics = onShowLyrics,
+            compact = true,
+        )
+    }
+}
+
+/**
+ * Listen again as a responsive grid of compact horizontal cards: two columns when the content
+ * area can give each card comfortable room, one column otherwise. Order and collection are
+ * unchanged from [buildHomeContent]; every card plays the same recent queue as before.
+ */
+@Composable
+private fun ListenAgainGrid(
+    tracks: List<DesktopTrack>,
+    currentTrackId: String?,
+    playbackState: PlaybackState,
+    actions: TrackActionHandlers,
+    onShowLyrics: () -> Unit,
+    onPlay: (DesktopTrack) -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 560.dp) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            tracks.chunked(columns).forEach { rowTracks ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    rowTracks.forEach { track ->
+                        ListenAgainCard(
+                            track = track,
+                            isCurrent = track.id == currentTrackId,
+                            playbackState = playbackState,
+                            actions = actions,
+                            onShowLyrics = onShowLyrics,
+                            onPlay = { onPlay(track) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(columns - rowTracks.size) {
+                        Box(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListenAgainCard(
+    track: DesktopTrack,
+    isCurrent: Boolean,
+    playbackState: PlaybackState,
+    actions: TrackActionHandlers,
+    onShowLyrics: () -> Unit,
+    onPlay: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    var focused by remember { mutableStateOf(false) }
+    val glyph = playGlyphFor(isCurrent, playbackState)
+    val label = when (glyph) {
+        PlayGlyph.LOADING -> "Loading ${track.title}"
+        PlayGlyph.PAUSE -> "Pause ${track.title} by ${track.artistDisplay}"
+        PlayGlyph.PLAY -> "Play ${track.title} by ${track.artistDisplay}"
+    }
+    val shape = RoundedCornerShape(VeluneRadius.panel)
+    val active = hovered || focused
+    val cardScale by animateFloatAsState(
+        targetValue = when {
+            pressed -> 0.985f
+            active -> 1.015f
+            else -> 1f
+        },
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "listenCardScale",
+    )
+    val artworkScale by animateFloatAsState(
+        targetValue = if (active) 1.045f else 1f,
+        animationSpec = tween(160, easing = FastOutSlowInEasing),
+        label = "listenArtworkScale",
+    )
+    val overlayAlpha by animateFloatAsState(
+        targetValue = if (active || isCurrent) 1f else 0f,
+        animationSpec = tween(140),
+        label = "listenPlayReveal",
+    )
+    val discAlpha by animateFloatAsState(
+        targetValue = if (active || isCurrent) 1f else 0.86f,
+        animationSpec = tween(140),
+        label = "listenDiscAlpha",
+    )
+    val surface by animateColorAsState(
+        targetValue = when {
+            isCurrent || active -> VelunePalette.SurfaceElev
+            else -> VelunePalette.SurfaceMid
+        },
+        animationSpec = tween(140),
+        label = "listenSurface",
+    )
+    val borderColor = when {
+        focused -> VelunePalette.Accent
+        isCurrent -> VelunePalette.Accent.copy(alpha = 0.6f)
+        hovered -> VelunePalette.Border
+        else -> VelunePalette.BorderSoft
+    }
+    val borderWidth = if (focused) VeluneSizing.focusRing else VeluneSizing.border
+
+    Row(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
+            .hoverable(interactionSource)
+            .focusable(interactionSource = interactionSource)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onPlay)
+            .semantics {
+                contentDescription = label
+                if (isCurrent) stateDescription = "Now playing"
+            }
+            .background(surface, shape)
+            .border(borderWidth, borderColor, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .graphicsLayer {
+                    scaleX = artworkScale
+                    scaleY = artworkScale
+                },
+        ) {
+            TrackArtwork(
+                url = track.artworkUrl,
+                videoId = track.id,
+                shape = ArtworkShape,
+                modifier = Modifier
+                    .matchParentSize()
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = ArtworkShape,
+                        ambientColor = Color.Black.copy(alpha = 0.4f),
+                        spotColor = Color.Black.copy(alpha = 0.4f),
+                    ),
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = overlayAlpha }
+                    .background(VelunePalette.Background.copy(alpha = 0.42f), ArtworkShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .background(VelunePalette.Accent, CircleShape50),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PlayGlyphCanvas(glyph, glyphSize = 11.dp)
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 14.dp),
+        ) {
+            Text(
+                text = track.title,
+                style = VeluneType.TrackTitle,
+                color = if (isCurrent) VelunePalette.Accent else VelunePalette.OnSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = track.artistDisplay.ifBlank { "Unknown artist" },
+                style = VeluneType.Small,
+                color = VelunePalette.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .graphicsLayer { alpha = discAlpha }
+                .background(VelunePalette.Accent, CircleShape50),
+            contentAlignment = Alignment.Center,
+        ) {
+            PlayGlyphCanvas(glyph, glyphSize = 13.dp)
+        }
+        HomeActionsMenu(
+            track = track,
+            actions = actions,
+            isCurrent = isCurrent,
+            onShowLyrics = onShowLyrics,
+            compact = true,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+    }
+}
+
+/** Section heading: accent marker + larger label, muted note on one line, 34/12 rhythm. */
 @Composable
 internal fun SectionHeading(label: String, subtle: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 28.dp, bottom = 12.dp),
+            .padding(top = 34.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, style = VeluneType.Subheading, color = VelunePalette.OnSurface)
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(18.dp)
+                    .background(VelunePalette.Accent, RoundedCornerShape(2.dp)),
+            )
+            Text(
+                text = label,
+                style = VeluneType.Heading,
+                color = VelunePalette.OnSurface,
+                modifier = Modifier.padding(start = 10.dp),
+            )
+        }
         Text(text = subtle, style = VeluneType.Small, color = VelunePalette.TextTertiary)
     }
 }
@@ -622,15 +1084,15 @@ private fun ShelfScroller(
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val step = with(density) { 190.dp.toPx() }
+    val step = with(density) { 236.dp.toPx() }
 
     Box(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(scrollState)
-                .padding(vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             content()
         }
@@ -702,7 +1164,7 @@ internal fun TrackShelf(
                 showLyrics = track.id == currentTrackId,
                 onShowLyrics = onShowLyrics,
                 onPlay = { onPlay(track) },
-                modifier = Modifier.width(156.dp),
+                modifier = Modifier.width(204.dp),
             )
         }
     }
@@ -816,14 +1278,14 @@ fun HomeTrackCard(
                 modifier = Modifier
                     .matchParentSize()
                     .shadow(
-                        elevation = 12.dp,
+                        elevation = 16.dp,
                         shape = ArtworkShape,
-                        ambientColor = Color.Black.copy(alpha = 0.35f),
-                        spotColor = Color.Black.copy(alpha = 0.35f),
+                        ambientColor = Color.Black.copy(alpha = 0.42f),
+                        spotColor = Color.Black.copy(alpha = 0.42f),
                     ),
             )
             if (hovered || focused) {
-                Box(Modifier.matchParentSize().background(VelunePalette.Background.copy(alpha = 0.12f), ArtworkShape))
+                Box(Modifier.matchParentSize().background(VelunePalette.Background.copy(alpha = 0.16f), ArtworkShape))
             }
             if (isCurrent || focused) {
                 Box(Modifier.matchParentSize().border(VeluneSizing.focusRing, VelunePalette.Accent, ArtworkShape))
@@ -831,34 +1293,40 @@ fun HomeTrackCard(
             val discVisible = hovered || focused || isCurrent
             val discAlpha by animateFloatAsState(
                 targetValue = if (discVisible) 1f else 0f,
-                animationSpec = tween(durationMillis = 120),
+                animationSpec = tween(durationMillis = 140),
                 label = "playDiscAlpha",
             )
             val discScale by animateFloatAsState(
-                targetValue = if (discVisible) 1f else 0.82f,
-                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                targetValue = if (discVisible) 1f else 0.86f,
+                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
                 label = "playDiscScale",
             )
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(12.dp)
-                    .size(40.dp)
+                    .padding(10.dp)
+                    .size(38.dp)
                     .graphicsLayer {
                         alpha = discAlpha
                         scaleX = discScale
                         scaleY = discScale
                     }
-                    .background(VelunePalette.Accent, CircleShape50),
+                    .background(VelunePalette.Accent, CircleShape50)
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = CircleShape50,
+                        ambientColor = Color.Black.copy(alpha = 0.45f),
+                        spotColor = Color.Black.copy(alpha = 0.45f),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                PlayGlyphCanvas(glyph, glyphSize = 16.dp)
+                PlayGlyphCanvas(glyph, glyphSize = 15.dp)
             }
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 8.dp),
+                .padding(top = 10.dp),
             verticalAlignment = Alignment.Top,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -868,7 +1336,6 @@ fun HomeTrackCard(
                     color = if (isCurrent) VelunePalette.Accent else VelunePalette.OnSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp),
                 )
                 Text(
                     text = track.artistDisplay.ifBlank { "Unknown artist" },
@@ -885,7 +1352,7 @@ fun HomeTrackCard(
                         color = VelunePalette.TextTertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = Modifier.padding(top = 3.dp),
                     )
                 }
             }

@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "com.nikhil.desktop"
-version = "2.0.0"
+version = "2.1.0"
 
 kotlin {
     jvmToolchain(21)
@@ -38,7 +38,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Velune"
-            packageVersion = "2.0.0"
+            packageVersion = "2.1.0"
             description = "Velune Desktop - a YouTube Music client for Windows"
             vendor = "Velune Desktop"
             copyright = "Copyright (C) 2026 Velune Desktop contributors. GPL-3.0."
@@ -59,6 +59,9 @@ compose.desktop {
                 dirChooser = true
                 upgradeUuid = "6f0d2c9a-3c1e-4a7d-9b1e-2f5a8c4d7e10"
             }
+        }
+        buildTypes.release.proguard {
+            isEnabled.set(false)
         }
     }
 }

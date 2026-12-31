@@ -52,7 +52,7 @@ class LyricsProviderTest {
     }
 
     @Test
-    fun controllerReportsIdleWhenNoLyricsAreFound() = runBlocking {
+    fun controllerReportsNotFoundWhenNoLyricsAreFound() = runBlocking {
         val controller = LyricsController(
             scope = this,
             repository = LyricsRepository(
@@ -60,12 +60,13 @@ class LyricsProviderTest {
                 lrclibProvider = FakeProvider { null },
             ),
         )
-        controller.request(track())
+        val requested = track()
+        controller.request(requested)
         withTimeout(2_000L) {
-            while (controller.state.value !is LyricsUi.Idle) delay(5L)
+            while (controller.state.value !is LyricsUi.NotFound) delay(5L)
         }
-        assertIs<LyricsUi.Idle>(controller.state.value)
-        Unit
+        val state = assertIs<LyricsUi.NotFound>(controller.state.value)
+        assertEquals(lyricsTrackKey(requested), state.trackKey)
     }
 
     @Test
