@@ -168,6 +168,100 @@ class SearchControllerTest {
     }
 
     @Test
+    fun loadMoreAppendsNextPageDedupesAndExposesLoadingState() = withScope { scope ->
+        val first = results("a", "b").copy(continuation = "cont-1")
+        val second = results("b", "c").copy(continuation = "cont-2")
+        var moreCalls = 0
+        val controller = SearchController(
+            scope,
+            { _ -> first },
+            debounceMs = 5,
+            loadMore = { token -> moreCalls++; assertEquals("cont-1", token); second },
+        )
+        controller.onQueryChange("q")
+        waitFor { controller.state.value.results != null }
+        controller.loadMore()
+        assertTrue(controller.state.value.isLoadingMore)
+        waitFor { !controller.state.value.isLoadingMore }
+        val state = controller.state.value
+        assertEquals(listOf("a", "b", "c"), state.results!!.tracks.map { it.id })
+        assertEquals("cont-2", state.results!!.continuation)
+        assertNull(state.loadMoreError)
+        assertEquals(1, moreCalls)
+    }
+
+    @Test
+    fun loadMoreIgnoresDuplicateTapsAndFailureIsRetryable() = withScope { scope ->
+        val first = results("a").copy(continuation = "cont-1")
+        var moreCalls = 0
+        var failNext = true
+        val controller = SearchController(
+            scope,
+            { _ -> first },
+            debounceMs = 5,
+            loadMore = {
+                moreCalls++
+                if (failNext) throw IllegalStateException("page down")
+                results("b").copy(continuation = null)
+            },
+        )
+        controller.onQueryChange("q")
+        waitFor { controller.state.value.results != null }
+        controller.loadMore()
+        waitFor { !controller.state.value.isLoadingMore }
+        assertEquals("page down", controller.state.value.loadMoreError)
+        assertEquals(listOf("a"), controller.state.value.results!!.tracks.map { it.id })
+        assertEquals("cont-1", controller.state.value.results!!.continuation)
+
+        failNext = false
+        controller.loadMore()
+        waitFor { controller.state.value.results!!.tracks.size == 2 }
+        assertNull(controller.state.value.loadMoreError)
+        assertNull(controller.state.value.results!!.continuation)
+        val callsAfterDone = moreCalls
+        controller.loadMore() // exhausted: no continuation left
+        delay(50)
+        assertEquals(callsAfterDone, moreCalls)
+    }
+
+    @Test
+    fun staleLoadMoreIsDroppedWhenQueryChangesOrClears() = withScope { scope ->
+        var moreCalls = 0
+        val controller = SearchController(
+            scope,
+            { q -> results(q).copy(continuation = "cont-$q") },
+            debounceMs = 5,
+            loadMore = { token ->
+                moreCalls++
+                withContext(NonCancellable) { delay(150) }
+                if (token == "cont-old") {
+                    results("stale").copy(continuation = "stale-next")
+                } else {
+                    results("fresh").copy(continuation = null)
+                }
+            },
+        )
+        controller.onQueryChange("old")
+        waitFor { controller.state.value.results != null }
+        controller.loadMore()
+        delay(20)
+        controller.onQueryChange("new")
+        waitFor { controller.state.value.submittedQuery == "new" && !controller.state.value.isSearching }
+        delay(220)
+        assertEquals("new", controller.state.value.submittedQuery)
+        assertEquals(listOf("new"), controller.state.value.results!!.tracks.map { it.id })
+        assertFalse(controller.state.value.isLoadingMore)
+
+        controller.loadMore()
+        delay(20)
+        controller.clear()
+        delay(220)
+        assertNull(controller.state.value.results)
+        assertFalse(controller.state.value.isLoadingMore)
+        assertNull(controller.state.value.loadMoreError)
+    }
+
+    @Test
     fun emptyQueryStaysOnHomeWithoutSearching() = withScope { scope ->
         var calls = 0
         val controller = SearchController(scope, { q -> calls++; results(q) }, debounceMs = 20)

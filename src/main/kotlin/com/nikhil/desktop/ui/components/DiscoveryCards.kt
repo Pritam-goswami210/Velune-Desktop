@@ -7,6 +7,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -33,13 +34,11 @@ import com.nikhil.desktop.music.DiscoveryAlbum
 import com.nikhil.desktop.music.DiscoveryArtist
 import com.nikhil.desktop.player.PlayGlyph
 import com.nikhil.desktop.ui.screens.PlayGlyphCanvas
+import com.nikhil.desktop.ui.theme.VeluneElevation
 import com.nikhil.desktop.ui.theme.VelunePalette
+import com.nikhil.desktop.ui.theme.VeluneSizing
+import com.nikhil.desktop.ui.theme.VeluneSpacing
 import com.nikhil.desktop.ui.theme.VeluneType
-import kotlin.math.absoluteValue
-
-/** Stable gradient hue fallback used while artwork loads or fails. */
-internal fun artworkHue(key: String): Float =
-    (key.hashCode().toInt() % 360).toFloat().absoluteValue
 
 /** Album card with real artwork; click opens the album track list. */
 @Composable
@@ -50,6 +49,7 @@ fun AlbumCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
     val subtitle = album.artistName?.takeIf { it.isNotBlank() }
         ?: album.year?.toString()
@@ -57,6 +57,7 @@ fun AlbumCard(
 
     Column(
         modifier = modifier
+            .hoverScale(interactionSource)
             .hoverable(interactionSource)
             .focusable(interactionSource = interactionSource)
             .onFocusChanged { focused = it.isFocused }
@@ -68,20 +69,22 @@ fun AlbumCard(
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .shadow(
-                    elevation = 10.dp,
+                    elevation = VeluneElevation.card,
                     shape = ArtworkShape,
-                    ambientColor = Color.Black.copy(alpha = 0.30f),
-                    spotColor = Color.Black.copy(alpha = 0.30f),
+                    ambientColor = VelunePalette.ShadowCard,
+                    spotColor = VelunePalette.ShadowCard,
                 ),
         ) {
             TrackArtwork(
                 url = album.thumbnailUrl,
-                hue = artworkHue(album.browseId),
                 shape = ArtworkShape,
                 modifier = Modifier.matchParentSize(),
             )
+            if (pressed) {
+                Box(Modifier.matchParentSize().background(VelunePalette.Background.copy(alpha = 0.25f), ArtworkShape))
+            }
             if (hovered || focused) {
-                Box(Modifier.matchParentSize().border(2.dp, VelunePalette.Accent, ArtworkShape))
+                Box(Modifier.matchParentSize().border(VeluneSizing.focusRing, VelunePalette.Accent, ArtworkShape))
             }
             if (album.year != null && album.artistName.isNullOrBlank()) {
                 Text(
@@ -90,9 +93,9 @@ fun AlbumCard(
                     color = VelunePalette.OnSurface,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(8.dp)
+                        .padding(VeluneSpacing.sm)
                         .background(VelunePalette.Background.copy(alpha = 0.7f), PillShape)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(horizontal = 6.dp, vertical = VeluneSpacing.xxs),
                 )
             }
         }
@@ -115,7 +118,7 @@ fun AlbumCard(
     }
 }
 
-/** Circular artist card with real artwork; click plays the artist's top songs. */
+/** Circular artist card with real artwork; click opens the artist's page. */
 @Composable
 fun ArtistCard(
     artist: DiscoveryArtist,
@@ -125,15 +128,17 @@ fun ArtistCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
+            .hoverScale(interactionSource)
             .hoverable(interactionSource)
             .focusable(interactionSource = interactionSource)
             .onFocusChanged { focused = it.isFocused }
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .semantics { contentDescription = "Play top songs by ${artist.name}" },
+            .semantics { contentDescription = "Open artist ${artist.name}" },
     ) {
         Box(
             modifier = Modifier
@@ -141,21 +146,23 @@ fun ArtistCard(
                 .aspectRatio(1f)
                 .padding(6.dp)
                 .shadow(
-                    elevation = 10.dp,
+                    elevation = VeluneElevation.card,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = 0.30f),
-                    spotColor = Color.Black.copy(alpha = 0.30f),
+                    ambientColor = VelunePalette.ShadowCard,
+                    spotColor = VelunePalette.ShadowCard,
                 ),
             contentAlignment = Alignment.Center,
         ) {
             TrackArtwork(
                 url = artist.thumbnailUrl,
-                hue = artworkHue(artist.name),
                 shape = CircleShape,
                 modifier = Modifier.matchParentSize(),
             )
+            if (pressed) {
+                Box(Modifier.matchParentSize().background(VelunePalette.Background.copy(alpha = 0.25f), CircleShape))
+            }
             if (hovered || focused) {
-                Box(Modifier.matchParentSize().border(2.dp, VelunePalette.Accent, CircleShape))
+                Box(Modifier.matchParentSize().border(VeluneSizing.focusRing, VelunePalette.Accent, CircleShape))
             }
         }
         Text(
@@ -164,7 +171,7 @@ fun ArtistCard(
             color = VelunePalette.OnSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = VeluneSpacing.sm),
         )
         Text(
             text = subtitle,
@@ -172,7 +179,7 @@ fun ArtistCard(
             color = VelunePalette.TextSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp),
+            modifier = Modifier.padding(top = VeluneSpacing.xxs),
         )
     }
 }
@@ -191,6 +198,7 @@ fun PlayCircleButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
     val loading = glyph == PlayGlyph.LOADING
     val enabled = !loading
@@ -200,7 +208,8 @@ fun PlayCircleButton(
             .size(size)
             .background(
                 color = when {
-                    hovered && enabled -> Color(0xFFD3FF71)
+                    pressed && enabled -> VelunePalette.AccentPressed
+                    hovered && enabled -> VelunePalette.AccentHover
                     else -> VelunePalette.Accent
                 },
                 shape = CircleShape,

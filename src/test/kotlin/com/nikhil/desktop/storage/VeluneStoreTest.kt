@@ -81,6 +81,36 @@ class VeluneStoreTest {
     }
 
     @Test
+    fun savedAlbumsAndFollowedArtistsToggleValidateAndPersistAcrossReopen() {
+        val file = tempFile()
+        val store = VeluneStore.open(file)
+        assertFalse(store.saveAlbum(" ", "Album"))
+        assertFalse(store.saveAlbum("MPREb_x", "  "))
+        assertTrue(store.toggleAlbumSaved(" MPREb_1 ", " Album One ", " Artist A ", "https://cover", now = 5))
+        assertTrue(store.isAlbumSaved("MPREb_1"))
+        assertEquals(
+            SavedAlbum("MPREb_1", "Album One", "Artist A", "https://cover", 5),
+            store.data.value.savedAlbums.single(),
+        )
+        assertFalse(store.toggleAlbumSaved("MPREb_1", "Album One"))
+        assertFalse(store.isAlbumSaved("MPREb_1"))
+        assertTrue(store.toggleAlbumSaved("MPREb_2", "Album Two", null, null, now = 6))
+
+        assertFalse(store.followArtist(" ", "Artist"))
+        assertFalse(store.followArtist("UC_1", "  "))
+        assertTrue(store.toggleArtistFollowed("UC_1", " Artist One ", "https://a", now = 7))
+        assertTrue(store.isArtistFollowed("UC_1"))
+        assertFalse(store.toggleArtistFollowed("UC_1", "Artist One"))
+        assertTrue(store.toggleArtistFollowed("UC_2", "Artist Two", null, now = 8))
+
+        val reopened = VeluneStore.open(file)
+        assertEquals(listOf("MPREb_2"), reopened.data.value.savedAlbums.map { it.id })
+        assertEquals(listOf("UC_2"), reopened.data.value.followedArtists.map { it.id })
+        assertTrue(reopened.isAlbumSaved("MPREb_2"))
+        assertTrue(reopened.isArtistFollowed("UC_2"))
+    }
+
+    @Test
     fun playlistLifecycleAndReordering() {
         val store = VeluneStore.open(tempFile())
         assertFailsWith<IllegalArgumentException> { store.createPlaylist("   ") }
@@ -141,6 +171,22 @@ class VeluneStoreTest {
         assertEquals(listOf("a", "b"), loaded.trackIds)
         assertEquals("Title a", reopened.data.value.tracks["a"]?.title)
         assertEquals("A", reopened.data.value.tracks["a"]?.album?.title)
+    }
+
+    @Test
+    fun playlistRenameReorderAndRemoveSurviveRestart() {
+        val file = tempFile()
+        val store = VeluneStore.open(file)
+        val playlist = store.createPlaylist("Commute", now = 1)
+        store.addTracksToPlaylist(playlist.id, listOf(track("a"), track("b"), track("c")), now = 2)
+        assertTrue(store.movePlaylistTrack(playlist.id, 2, 0, now = 3))
+        assertTrue(store.renamePlaylist(playlist.id, "Evening commute", now = 4))
+        assertTrue(store.removeFromPlaylist(playlist.id, "a", now = 5))
+
+        val reopened = VeluneStore.open(file).data.value.playlists.single()
+        assertEquals("Evening commute", reopened.name)
+        assertEquals(listOf("c", "b"), reopened.trackIds)
+        assertEquals(5, reopened.updatedAt)
     }
 
     @Test

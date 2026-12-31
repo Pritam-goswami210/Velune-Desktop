@@ -16,16 +16,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -37,23 +35,22 @@ import com.nikhil.desktop.player.PlaybackState
 import com.nikhil.desktop.player.QueueManager
 import com.nikhil.desktop.player.RepeatMode
 import com.nikhil.desktop.player.playGlyphFor
+import com.nikhil.desktop.ui.components.ArrowDownIcon
+import com.nikhil.desktop.ui.components.ArrowUpIcon
 import com.nikhil.desktop.ui.components.CloseIcon
 import com.nikhil.desktop.ui.components.IconButton
 import com.nikhil.desktop.ui.components.PillButton
 import com.nikhil.desktop.ui.components.RepeatIcon
 import com.nikhil.desktop.ui.components.ShuffleIcon
 import com.nikhil.desktop.ui.components.TrackArtwork
-import com.nikhil.desktop.ui.components.artworkHue
-import com.nikhil.desktop.ui.components.focusedRing
-import com.nikhil.desktop.ui.components.hoverScale
+import com.nikhil.desktop.ui.components.TrashIcon
 import com.nikhil.desktop.ui.theme.VelunePalette
 import com.nikhil.desktop.ui.theme.VeluneType
-import com.nikhil.desktop.ui.theme.VeluneSpacing
 
 /**
- * Queue screen — shows the current playback queue managed by [QueueManager].
- * Current track is highlighted; upcoming tracks can be played, removed or reordered.
- * No second queue is created — this is a view over the existing [QueueManager].
+ * Queue screen — a view over the single [QueueManager] playback queue.
+ * Current track is highlighted; rows can be played, reordered (up/down) or removed.
+ * Shuffle, repeat, clear and close act on the real queue/playback state.
  */
 @Composable
 fun QueueScreen(
@@ -61,9 +58,11 @@ fun QueueScreen(
     currentTrackId: String?,
     playbackState: PlaybackState = PlaybackState.Idle,
     onPlayTrack: (DesktopTrack, List<DesktopTrack>) -> Unit = { _, _ -> },
-    onPlayNext: (DesktopTrack) -> Unit = {},
     onRemoveFromQueue: (Int) -> Unit = {},
     onClearQueue: () -> Unit = {},
+    onToggleShuffle: () -> Unit = {},
+    onCycleRepeat: () -> Unit = {},
+    onClose: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val queue by queueManager.queue.collectAsState()
@@ -80,6 +79,7 @@ fun QueueScreen(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "Queue",
@@ -89,29 +89,36 @@ fun QueueScreen(
             Row(
                 modifier = Modifier.padding(end = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-    
             ) {
                 IconButton(
-                    icon = { CloseIcon(it) },
-                    label = "Clear queue",
-                    onClick = onClearQueue,
-                    enabled = queue.isNotEmpty(),
-                )
-                IconButton(
-                    icon = { ShuffleIcon(it) },
+                    icon = { tint -> ShuffleIcon(if (shuffleEnabled) VelunePalette.Accent else tint) },
                     label = if (shuffleEnabled) "Shuffle on" else "Shuffle off",
-                    onClick = {},
-                    enabled = false,
+                    onClick = onToggleShuffle,
                 )
                 IconButton(
-                    icon = { RepeatIcon(it, one = repeatMode == RepeatMode.ONE) },
+                    icon = { tint ->
+                        RepeatIcon(
+                            if (repeatMode == RepeatMode.OFF) tint else VelunePalette.Accent,
+                            one = repeatMode == RepeatMode.ONE,
+                        )
+                    },
                     label = when (repeatMode) {
                         RepeatMode.OFF -> "Repeat off"
                         RepeatMode.ALL -> "Repeat all"
                         else -> "Repeat one"
                     },
-                    onClick = {},
-                    enabled = false,
+                    onClick = onCycleRepeat,
+                )
+                IconButton(
+                    icon = { TrashIcon(it) },
+                    label = "Clear queue",
+                    onClick = onClearQueue,
+                    enabled = queue.isNotEmpty(),
+                )
+                IconButton(
+                    icon = { CloseIcon(it) },
+                    label = "Close queue",
+                    onClick = onClose,
                 )
             }
         }
@@ -145,14 +152,17 @@ fun QueueScreen(
                 isCurrent = true,
                 playbackState = playbackState,
                 index = currentIndex,
+                canMoveUp = currentIndex > 0,
+                canMoveDown = currentIndex < queue.lastIndex,
                 onPlay = { onPlayTrack(currentTrack, queue) },
                 onRemove = { onRemoveFromQueue(currentIndex) },
-                onPlayNext = { onPlayNext(currentTrack) },
+                onMoveUp = { queueManager.move(currentIndex, currentIndex - 1) },
+                onMoveDown = { queueManager.move(currentIndex, currentIndex + 1) },
             )
         }
 
-        // Upcoming tracks — simple index-based iteration avoids IndexedValue inference issues.
-        val upcomingIndices = queue.indices.filter { it != currentIndex }
+        // Up next = tracks after the current one (already-played tracks are not "up next").
+        val upcomingIndices = queue.indices.filter { currentIndex < 0 || it > currentIndex }
         if (upcomingIndices.isNotEmpty()) {
             Text(
                 text = "Up next",
@@ -166,7 +176,7 @@ fun QueueScreen(
                 color = VelunePalette.TextTertiary,
                 modifier = Modifier.padding(bottom = 10.dp),
             )
-            Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 upcomingIndices.forEach { i ->
                     val track = queue[i]
                     QueueRow(
@@ -174,35 +184,15 @@ fun QueueScreen(
                         isCurrent = false,
                         playbackState = playbackState,
                         index = i,
+                        canMoveUp = i > 0,
+                        canMoveDown = i < queue.lastIndex,
                         onPlay = { onPlayTrack(track, queue) },
                         onRemove = { onRemoveFromQueue(i) },
-                        onPlayNext = { onPlayNext(track) },
+                        onMoveUp = { queueManager.move(i, i - 1) },
+                        onMoveDown = { queueManager.move(i, i + 1) },
                     )
                 }
             }
-        }
-
-        Row(
-            modifier = Modifier.padding(top = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-
-        ) {
-            PillButton(
-                text = if (shuffleEnabled) "Shuffle on" else "Shuffle off",
-                compact = true,
-                enabled = false,
-                onClick = {},
-            )
-            PillButton(
-                text = when (repeatMode) {
-                    RepeatMode.OFF -> "Repeat off"
-                    RepeatMode.ALL -> "Repeat all"
-                    else -> "Repeat one"
-                },
-                compact = true,
-                enabled = false,
-                onClick = {},
-            )
         }
     }
 }
@@ -214,9 +204,12 @@ private fun QueueRow(
     isCurrent: Boolean,
     playbackState: PlaybackState,
     index: Int,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
-    onPlayNext: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -241,8 +234,8 @@ private fun QueueRow(
             .hoverable(interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onPlay)
             .padding(horizontal = 14.dp, vertical = 8.dp)
-            .hoverScale(interactionSource)
             .semantics { contentDescription = "Queue track ${track.title} by ${track.artistDisplay}" },
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = "${index + 1}",
@@ -253,7 +246,6 @@ private fun QueueRow(
         TrackArtwork(
             url = track.artworkUrl,
             videoId = track.id,
-            hue = artworkHue(track.id),
             shape = com.nikhil.desktop.ui.components.ArtworkShape,
             modifier = Modifier.size(42.dp),
         )
@@ -284,13 +276,22 @@ private fun QueueRow(
         }
         Row(
             modifier = Modifier.padding(end = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            PillButton(
-                text = "Next",
-                compact = true,
-                onClick = onPlayNext,
+            IconButton(
+                icon = { ArrowUpIcon(it) },
+                label = "Move up",
+                onClick = onMoveUp,
+                enabled = canMoveUp,
+                size = 32.dp,
+            )
+            IconButton(
+                icon = { ArrowDownIcon(it) },
+                label = "Move down",
+                onClick = onMoveDown,
+                enabled = canMoveDown,
+                size = 32.dp,
             )
             PillButton(
                 text = "Remove",

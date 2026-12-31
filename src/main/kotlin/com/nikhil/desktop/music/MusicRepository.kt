@@ -44,6 +44,10 @@ import com.nikhil.yt.innertube.models.YouTubeClient.Companion.WEB_REMIX
 import com.nikhil.yt.innertube.models.response.PlayerResponse
 import com.nikhil.yt.innertube.pages.NewPipeUtils
 import com.nikhil.yt.innertube.pages.SearchResult
+import com.nikhil.yt.innertube.toHighResThumbnail
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.net.HttpURLConnection
@@ -52,11 +56,28 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
-/** Search results returned by the repository. */
-data class MusicSearchResults(
-    val tracks: List<DesktopTrack>,
-    val continuation: String? = null,
+/** A YouTube Music playlist returned by search (distinct from a local Velune playlist). */
+data class MusicPlaylistResult(
+    val id: String,
+    val title: String,
+    val author: String? = null,
+    val songCountText: String? = null,
+    val thumbnailUrl: String? = null,
 )
+
+/** Search results grouped by real result type; never mixes albums/artists into tracks. */
+data class MusicSearchResults(
+    val tracks: List<DesktopTrack> = emptyList(),
+    val albums: List<DiscoveryAlbum> = emptyList(),
+    val artists: List<DiscoveryArtist> = emptyList(),
+    val playlists: List<MusicPlaylistResult> = emptyList(),
+    val continuation: String? = null,
+    /** Categories whose provider request failed while the rest succeeded. */
+    val failedCategories: List<String> = emptyList(),
+) {
+    val isEmpty: Boolean
+        get() = tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()
+}
 
 /** A resolved playable stream URL with metadata and the headers VLC needs to play it. */
 data class ResolvedTrack(
@@ -82,7 +103,9 @@ data class StreamProbe(
 
 /** Thin, injectable boundary over the InnerTube module so resolution logic is testable. */
 interface YouTubeGateway {
-    suspend fun searchSongs(query: String): Result<SearchResult>
+    suspend fun search(query: String, filter: YouTube.SearchFilter): Result<SearchResult>
+    suspend fun searchContinuation(continuation: String): Result<SearchResult>
+    suspend fun playlistTracks(playlistId: String): Result<List<DesktopTrack>>
     suspend fun player(
         videoId: String,
         client: YouTubeClient,
@@ -100,8 +123,14 @@ interface YouTubeGateway {
     suspend fun visitorData(): Result<String>
 
     object Default : YouTubeGateway {
-        override suspend fun searchSongs(query: String): Result<SearchResult> =
-            YouTube.search(query, YouTube.SearchFilter.FILTER_SONG)
+        override suspend fun search(query: String, filter: YouTube.SearchFilter): Result<SearchResult> =
+            YouTube.search(query, filter)
+
+        override suspend fun searchContinuation(continuation: String): Result<SearchResult> =
+            YouTube.searchContinuation(continuation)
+
+        override suspend fun playlistTracks(playlistId: String): Result<List<DesktopTrack>> =
+            YouTube.playlist(playlistId).map { page -> page.songs.map { it.toDesktopTrack() } }
 
         override suspend fun player(
             videoId: String,
@@ -141,16 +170,131 @@ class MusicRepository(
     private val signatureTimestamps = ConcurrentHashMap<String, Int>()
     private val sessionMutex = Mutex()
 
-    /** Search YouTube Music for songs and map them to [DesktopTrack]. */
+    /**
+     * Search YouTube Music by real result type (songs, albums, artists, playlists) using the
+     * provider's own filters. A category whose filter fails is reported in [MusicSearchResults.failedCategories]
+     * instead of being silently presented as empty; only a total failure throws.
+     */
     suspend fun search(query: String): MusicSearchResults {
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) return MusicSearchResults(emptyList())
+        if (trimmed.isEmpty()) return MusicSearchResults()
         ensureSession()
-        val result = gateway.searchSongs(trimmed).getOrElse {
-            throw StreamResolutionException("YouTube Music search failed: ${it.message ?: it::class.simpleName}", it)
+        return coroutineScope {
+            val songs = async { safeProvider { gateway.search(trimmed, YouTube.SearchFilter.FILTER_SONG) } }
+            val albums = async { safeProvider { gateway.search(trimmed, YouTube.SearchFilter.FILTER_ALBUM) } }
+            val artists = async { safeProvider { gateway.search(trimmed, YouTube.SearchFilter.FILTER_ARTIST) } }
+            val playlists = async {
+                val featured = safeProvider { gateway.search(trimmed, YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST) }
+                val community = safeProvider { gateway.search(trimmed, YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST) }
+                if (featured.isFailure && community.isFailure) {
+                    featured
+                } else {
+                    Result.success(
+                        SearchResult(
+                            items = listOfNotNull(featured.getOrNull(), community.getOrNull()).flatMap { it.items },
+                        ),
+                    )
+                }
+            }
+            val songResult = songs.await()
+            val albumResult = albums.await()
+            val artistResult = artists.await()
+            val playlistResult = playlists.await()
+
+            val failed = buildList {
+                if (songResult.isFailure) add("Songs")
+                if (albumResult.isFailure) add("Albums")
+                if (artistResult.isFailure) add("Artists")
+                if (playlistResult.isFailure) add("Playlists")
+            }
+            if (failed.size == 4) {
+                val cause = listOf(songResult, albumResult, artistResult, playlistResult)
+                    .firstNotNullOfOrNull { it.exceptionOrNull() }
+                throw StreamResolutionException(
+                    "YouTube Music search failed: ${cause?.message ?: cause?.let { it::class.simpleName } ?: "unknown error"}",
+                    cause,
+                )
+            }
+
+            val tracks = songResult.getOrNull()?.items.orEmpty()
+                .filterIsInstance<SongItem>()
+                .map { it.toDesktopTrack() }
+                .filter { it.id.isNotBlank() && it.title.isNotBlank() }
+                .distinctBy { it.id }
+            val albumItems = albumResult.getOrNull()?.items.orEmpty()
+                .filterIsInstance<com.nikhil.yt.innertube.models.AlbumItem>()
+                .map { it.toDiscoveryAlbum() }
+                .filter { it.browseId.isNotBlank() && it.title.isNotBlank() }
+                .distinctBy { it.browseId }
+            val artistItems = artistResult.getOrNull()?.items.orEmpty()
+                .filterIsInstance<com.nikhil.yt.innertube.models.ArtistItem>()
+                .map { it.toDiscoveryArtist() }
+                .filter { it.name.isNotBlank() }
+                .distinctBy { it.name.lowercase(Locale.ROOT) }
+            val playlistItems = playlistResult.getOrNull()?.items.orEmpty()
+                .filterIsInstance<com.nikhil.yt.innertube.models.PlaylistItem>()
+                .map { item ->
+                    MusicPlaylistResult(
+                        id = item.id,
+                        title = item.title,
+                        author = item.author?.name?.takeIf { it.isNotBlank() },
+                        songCountText = item.songCountText?.takeIf { it.isNotBlank() },
+                        thumbnailUrl = item.thumbnail?.toHighResThumbnail(),
+                    )
+                }
+                .filter { it.id.isNotBlank() && it.title.isNotBlank() }
+                .distinctBy { it.id }
+
+            MusicSearchResults(
+                tracks = tracks,
+                albums = albumItems,
+                artists = artistItems,
+                playlists = playlistItems,
+                continuation = songResult.getOrNull()?.continuation,
+                failedCategories = failed,
+            )
         }
-        val tracks = result.items.filterIsInstance<SongItem>().map { it.toDesktopTrack() }
-        return MusicSearchResults(tracks = tracks, continuation = result.continuation)
+    }
+
+    /**
+     * Load the next page of songs for a previous search using the provider's continuation
+     * token. Returns only the newly returned songs plus the next token (null when exhausted).
+     */
+    suspend fun searchContinuation(continuation: String): MusicSearchResults {
+        val token = continuation.trim()
+        if (token.isEmpty()) return MusicSearchResults()
+        ensureSession()
+        val result = safeProvider { gateway.searchContinuation(token) }.getOrElse {
+            throw StreamResolutionException("Couldn't load more songs: ${it.message ?: it::class.simpleName}", it)
+        }
+        val tracks = result.items
+            .filterIsInstance<SongItem>()
+            .map { it.toDesktopTrack() }
+            .filter { it.id.isNotBlank() && it.title.isNotBlank() }
+            .distinctBy { it.id }
+        return MusicSearchResults(
+            tracks = tracks,
+            continuation = result.continuation?.takeIf { it.isNotBlank() && tracks.isNotEmpty() },
+        )
+    }
+
+    /** Load the real tracks of a YouTube Music playlist found in search. */
+    suspend fun playlistTracks(playlistId: String): List<DesktopTrack> {
+        val id = playlistId.trim()
+        if (id.isEmpty()) throw StreamResolutionException("Invalid playlist id")
+        ensureSession()
+        val tracks = gateway.playlistTracks(id).getOrElse {
+            throw StreamResolutionException("Couldn't load playlist: ${it.message ?: it::class.simpleName}", it)
+        }
+        return tracks.filter { it.id.isNotBlank() && it.title.isNotBlank() }.distinctBy { it.id }
+    }
+
+    private suspend fun <T> safeProvider(block: suspend () -> Result<T>): Result<T> = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     /**
@@ -397,24 +541,36 @@ class MusicRepository(
 
         /** Validates a candidate stream URL with a ranged GET; 403 or unexpected status fails. */
         fun probeStream(probe: StreamProbe): Boolean {
-            if (!probe.url.startsWith("http://") && !probe.url.startsWith("https://")) return false
-            var connection: HttpURLConnection? = null
-            return try {
-                connection = URL(probe.url).openConnection() as HttpURLConnection
-                connection.requestMethod = "GET"
-                connection.connectTimeout = 5_000
-                connection.readTimeout = 5_000
-                connection.instanceFollowRedirects = true
-                connection.setRequestProperty("Range", "bytes=0-0")
-                if (probe.userAgent.isNotBlank()) connection.setRequestProperty("User-Agent", probe.userAgent)
-                probe.origin?.let { connection.setRequestProperty("Origin", it) }
-                probe.referer?.let { connection.setRequestProperty("Referer", it) }
-                val code = connection.responseCode
-                code in 200..399 || code == 416
-            } catch (_: Exception) {
-                false
-            } finally {
-                connection?.disconnect()
+            var current = try { URI(probe.url) } catch (_: Exception) { return false }
+            var redirects = 0
+            while (true) {
+                if (current.scheme != "https" || current.host.isNullOrBlank() || current.userInfo != null) return false
+                var connection: HttpURLConnection? = null
+                try {
+                    connection = current.toURL().openConnection() as HttpURLConnection
+                    connection.requestMethod = "GET"
+                    connection.connectTimeout = 5_000
+                    connection.readTimeout = 5_000
+                    connection.instanceFollowRedirects = false
+                    connection.setRequestProperty("Range", "bytes=0-0")
+                    if (probe.userAgent.isNotBlank()) connection.setRequestProperty("User-Agent", probe.userAgent)
+                    probe.origin?.let { connection.setRequestProperty("Origin", it) }
+                    probe.referer?.let { connection.setRequestProperty("Referer", it) }
+                    val code = connection.responseCode
+                    if (code in 300..399) {
+                        if (++redirects > 5) return false
+                        val location = connection.getHeaderField("Location") ?: return false
+                        val next = current.resolve(location.trim()) ?: return false
+                        if (next.scheme != "https" || next.host.isNullOrBlank() || next.userInfo != null) return false
+                        current = next
+                        continue
+                    }
+                    return code in 200..299 || code == 416
+                } catch (_: Exception) {
+                    return false
+                } finally {
+                    connection?.disconnect()
+                }
             }
         }
     }

@@ -39,6 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nikhil.desktop.ui.theme.VelunePalette
+import com.nikhil.desktop.ui.theme.VeluneRadius
+import com.nikhil.desktop.ui.theme.VeluneSizing
 import com.nikhil.desktop.ui.theme.VeluneType
 
 /**
@@ -54,6 +56,7 @@ fun SearchField(
     focusRequester: FocusRequester? = null,
     onFocused: (Boolean) -> Unit = {},
     onSearchSubmitted: () -> Unit = {},
+    onClear: () -> Unit = {},
     placeholder: String = "Search",
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -63,7 +66,7 @@ fun SearchField(
 
     Row(
         modifier = modifier
-            .height(44.dp)
+            .height(VeluneSizing.searchHeight)
             .background(
                 color = when {
                     focused || hovered -> VelunePalette.SurfaceElev
@@ -72,8 +75,8 @@ fun SearchField(
                 shape = PillShape,
             )
             .then(
-                if (focused) Modifier.border(1.dp, VelunePalette.Accent, PillShape)
-                else if (hovered) Modifier.border(1.dp, VelunePalette.Border, PillShape)
+                if (focused) Modifier.border(VeluneSizing.focusRing, VelunePalette.Accent, PillShape)
+                else if (hovered) Modifier.border(VeluneSizing.border, VelunePalette.Border, PillShape)
                 else Modifier,
             )
             .hoverable(interactionSource)
@@ -106,6 +109,9 @@ fun SearchField(
                         if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
                             onSearchSubmitted()
                             true
+                        } else if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && value.isNotEmpty()) {
+                            onClear()
+                            true
                         } else {
                             false
                         }
@@ -122,15 +128,29 @@ fun SearchField(
                 )
             }
         }
-        if (value.isEmpty() && !focused) {
+        if (value.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clickable(interactionSource = interactionSource, indication = null, onClick = onClear)
+                    .semantics { contentDescription = "Clear search" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "×",
+                    style = VeluneType.CaptionBold.copy(fontSize = 18.sp),
+                    color = VelunePalette.TextSecondary,
+                )
+            }
+        } else if (!focused) {
             // Localhost .kbd — JetBrains Mono 10px chip (Timestamp is the mono style)
             Text(
                 text = "Ctrl+K",
                 style = VeluneType.Timestamp.copy(fontSize = 10.sp, color = VelunePalette.TextTertiary),
                 modifier = Modifier
                     .padding(horizontal = 6.dp, vertical = 1.dp)
-                    .background(VelunePalette.Background, RoundedCornerShape(4.dp))
-                    .border(1.dp, VelunePalette.Border, RoundedCornerShape(4.dp)),
+                    .background(VelunePalette.Background, RoundedCornerShape(VeluneRadius.chip))
+                    .border(VeluneSizing.border, VelunePalette.Border, RoundedCornerShape(VeluneRadius.chip)),
             )
         }
     }

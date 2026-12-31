@@ -51,12 +51,38 @@ data class DiscoverySection(
     val tracks: List<DesktopTrack>,
 )
 
+/** Album header + tracks from YouTube Music's album browse page. */
+data class DiscoveryAlbumDetail(
+    val album: DiscoveryAlbum,
+    val artists: List<DiscoveryArtist> = emptyList(),
+    val albumType: String? = null,
+    val releaseDate: String? = null,
+    val tracks: List<DesktopTrack> = emptyList(),
+)
+
+/** Artist header, top songs and provider shelves from YouTube Music's artist page. */
+data class DiscoveryArtistDetail(
+    val artist: DiscoveryArtist,
+    val description: String? = null,
+    val topSongs: List<DesktopTrack> = emptyList(),
+    val albums: List<DiscoveryAlbum> = emptyList(),
+    val singles: List<DiscoveryAlbum> = emptyList(),
+    val relatedArtists: List<DiscoveryArtist> = emptyList(),
+    val relatedTitle: String? = null,
+) {
+    val isEmpty: Boolean
+        get() = topSongs.isEmpty() && albums.isEmpty() && singles.isEmpty() && relatedArtists.isEmpty()
+}
+
 /** Everything the Explore screen shows before opening an album. */
 data class ExploreContent(
     val newReleaseAlbums: List<DiscoveryAlbum> = emptyList(),
     val homeSections: List<DiscoverySection> = emptyList(),
+    /** Sources whose provider request failed while the other may have succeeded. */
+    val failedSources: List<String> = emptyList(),
 ) {
     val isEmpty: Boolean get() = newReleaseAlbums.isEmpty() && homeSections.isEmpty()
+    val allFailed: Boolean get() = failedSources.size >= 2
 }
 
 fun AlbumItem.toDiscoveryAlbum(): DiscoveryAlbum = DiscoveryAlbum(
@@ -75,6 +101,20 @@ fun ArtistItem.toDiscoveryArtist(): DiscoveryArtist = DiscoveryArtist(
     thumbnailUrl = thumbnail?.toHighResThumbnail(),
 )
 
+/** Re-throws coroutine cancellation; provider failures become null so the UI can offer Retry. */
+private suspend fun <T> providerOrNull(block: suspend () -> T?): T? = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
+}
+
+private fun AlbumItem.withArtistFallback(name: String): DiscoveryAlbum =
+    toDiscoveryAlbum().let { album ->
+        if (album.artistName.isNullOrBlank()) album.copy(artistName = name) else album
+    }
+
 /** Thin, injectable boundary over the InnerTube discovery calls so logic is testable. */
 interface DiscoveryGateway {
     suspend fun visitorData(): Result<String>
@@ -85,6 +125,9 @@ interface DiscoveryGateway {
     suspend fun newReleaseAlbums(): List<DiscoveryAlbum>
     suspend fun homeSections(): List<DiscoverySection>
     suspend fun albumTracks(browseId: String): List<DesktopTrack>
+    suspend fun albumDetail(browseId: String): DiscoveryAlbumDetail?
+    suspend fun artistDetail(browseId: String): DiscoveryArtistDetail?
+    suspend fun moodGenres(): List<String>
 
     object Default : DiscoveryGateway {
         override suspend fun visitorData(): Result<String> = YouTube.visitorData()
@@ -145,6 +188,60 @@ interface DiscoveryGateway {
                 ?.songs
                 ?.map { it.toDesktopTrack() }
                 .orEmpty()
+        }.getOrDefault(emptyList())
+
+        override suspend fun albumDetail(browseId: String): DiscoveryAlbumDetail? = providerOrNull {
+            val page = YouTube.album(browseId, withSongs = true).getOrNull() ?: return@providerOrNull null
+            val album = page.album.toDiscoveryAlbum()
+            DiscoveryAlbumDetail(
+                album = album,
+                artists = page.album.artists.orEmpty()
+                    .filter { it.name.isNotBlank() }
+                    .map { DiscoveryArtist(id = it.id, name = it.name) },
+                albumType = page.albumType?.trim()?.takeIf { it.isNotEmpty() },
+                releaseDate = page.releaseDate?.trim()?.takeIf { it.isNotEmpty() },
+                tracks = page.songs.map { it.toDesktopTrack() },
+            )
+        }
+
+        override suspend fun artistDetail(browseId: String): DiscoveryArtistDetail? = providerOrNull {
+            val page = YouTube.artist(browseId).getOrNull() ?: return@providerOrNull null
+            val base = page.artist.toDiscoveryArtist()
+            val artist = if (base.name.isBlank()) base.copy(name = "Artist") else base
+            // Only map sections YouTube Music actually returned; missing shelves stay empty.
+            val sections = page.sections
+            val topSongs = sections
+                .firstOrNull { it.title.contains("song", ignoreCase = true) }
+                ?.items
+                ?.filterIsInstance<SongItem>()
+                ?.map { it.toDesktopTrack() }
+                .orEmpty()
+            fun albumsMatching(predicate: (String) -> Boolean): List<DiscoveryAlbum> =
+                sections.filter { predicate(it.title) }
+                    .flatMap { it.items.filterIsInstance<AlbumItem>() }
+                    .map { it.withArtistFallback(artist.name) }
+            val relatedSection = sections.firstOrNull { section ->
+                val artists = section.items.filterIsInstance<ArtistItem>()
+                artists.isNotEmpty() && artists.size == section.items.size
+            }
+            DiscoveryArtistDetail(
+                artist = artist,
+                description = page.description?.trim()?.takeIf { it.isNotEmpty() },
+                topSongs = topSongs,
+                albums = albumsMatching { it.contains("album", ignoreCase = true) },
+                singles = albumsMatching {
+                    it.contains("single", ignoreCase = true) || it.contains("EP", ignoreCase = true)
+                },
+                relatedArtists = relatedSection?.items
+                    ?.filterIsInstance<ArtistItem>()
+                    ?.map { it.toDiscoveryArtist() }
+                    .orEmpty(),
+                relatedTitle = relatedSection?.title?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        }
+
+        override suspend fun moodGenres(): List<String> = runCatching {
+            YouTube.moodAndGenres().getOrNull().orEmpty().flatMap { it.items }.map { it.title }
         }.getOrDefault(emptyList())
 
         /**
@@ -256,17 +353,19 @@ class DiscoveryRepository(
             .take(10)
     }
 
-    override suspend fun newReleaseAlbums(): List<DiscoveryAlbum> = safeList {
+    private suspend fun newReleaseAlbumsOrThrow(): List<DiscoveryAlbum> {
         ensureSession()
-        gateway.newReleaseAlbums()
+        return gateway.newReleaseAlbums()
             .filter { it.title.isNotBlank() && it.browseId.isNotBlank() }
             .distinctBy { it.browseId }
             .take(24)
     }
 
-    override suspend fun homeSections(): List<DiscoverySection> = safeList {
+    override suspend fun newReleaseAlbums(): List<DiscoveryAlbum> = safeList { newReleaseAlbumsOrThrow() }
+
+    private suspend fun homeSectionsOrThrow(): List<DiscoverySection> {
         ensureSession()
-        gateway.homeSections()
+        return gateway.homeSections()
             .mapNotNull { section ->
                 val tracks = section.tracks.distinctBy { it.id }
                 if (tracks.isEmpty()) null else section.copy(tracks = tracks)
@@ -274,15 +373,87 @@ class DiscoveryRepository(
             .take(4)
     }
 
+    override suspend fun homeSections(): List<DiscoverySection> = safeList { homeSectionsOrThrow() }
+
     suspend fun albumTracks(browseId: String): List<DesktopTrack> = safeList {
         ensureSession()
         if (browseId.isBlank()) return@safeList emptyList()
         gateway.albumTracks(browseId).distinctBy { it.id }
     }
 
+    /** Full album detail; null means the provider page could not be loaded (not an empty album). */
+    suspend fun albumDetail(browseId: String): DiscoveryAlbumDetail? = try {
+        ensureSession()
+        if (browseId.isBlank()) null else gateway.albumDetail(browseId)?.let { detail ->
+            detail.copy(
+                artists = detail.artists
+                    .filter { it.name.isNotBlank() }
+                    .distinctBy { it.id ?: it.name.lowercase(Locale.ROOT) },
+                albumType = detail.albumType?.trim()?.takeIf { it.isNotEmpty() },
+                releaseDate = detail.releaseDate?.trim()?.takeIf { it.isNotEmpty() },
+                tracks = detail.tracks.distinctBy { it.id },
+            )
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Full artist detail; null means the provider page could not be loaded. */
+    suspend fun artistDetail(browseId: String): DiscoveryArtistDetail? = try {
+        ensureSession()
+        if (browseId.isBlank()) null else gateway.artistDetail(browseId)?.let { detail ->
+            detail.copy(
+                topSongs = detail.topSongs.distinctBy { it.id },
+                albums = detail.albums
+                    .filter { it.title.isNotBlank() && it.browseId.isNotBlank() }
+                    .distinctBy { it.browseId },
+                singles = detail.singles
+                    .filter { it.title.isNotBlank() && it.browseId.isNotBlank() }
+                    .distinctBy { it.browseId },
+                relatedArtists = detail.relatedArtists
+                    .filter { it.name.isNotBlank() && !it.id.isNullOrBlank() }
+                    .distinctBy { it.id },
+                relatedTitle = detail.relatedTitle?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    private suspend fun <T> capture(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     suspend fun exploreContent(): ExploreContent = coroutineScope {
-        val albums = async { newReleaseAlbums() }
-        val sections = async { homeSections() }
-        ExploreContent(newReleaseAlbums = albums.await(), homeSections = sections.await())
+        val albums = async { capture { newReleaseAlbumsOrThrow() } }
+        val sections = async { capture { homeSectionsOrThrow() } }
+        val albumResult = albums.await()
+        val sectionResult = sections.await()
+        ExploreContent(
+            newReleaseAlbums = albumResult.getOrDefault(emptyList()),
+            homeSections = sectionResult.getOrDefault(emptyList()),
+            failedSources = buildList {
+                if (albumResult.isFailure) add("New releases")
+                if (sectionResult.isFailure) add("Home picks")
+            },
+        )
+    }
+
+    /** Real YouTube Music mood/genre titles used as browse-category shortcuts on Search. */
+    suspend fun browseCategories(): List<String> = safeList {
+        ensureSession()
+        gateway.moodGenres()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .take(12)
     }
 }

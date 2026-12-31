@@ -81,13 +81,46 @@ class MusicRepositoryTest {
             shuffleEndpoint = null,
             radioEndpoint = null,
         )
-        gateway.search = Result.success(SearchResult(items = listOf(song, playlist), continuation = "cont-1"))
+        val album = com.nikhil.yt.innertube.models.AlbumItem(
+            browseId = "MPREb_1",
+            playlistId = "OLAK5uy_1",
+            title = "Album One",
+            artists = listOf(Artist(id = "AR1", name = "Artist One")),
+            year = 2024,
+            thumbnail = "https://thumb/album",
+        )
+        val artist = com.nikhil.yt.innertube.models.ArtistItem(
+            id = "UC1",
+            title = "Artist One",
+            thumbnail = "https://thumb/artist",
+            shuffleEndpoint = null,
+            radioEndpoint = null,
+        )
+        gateway.searchHandler = { filter ->
+            when (filter) {
+                YouTube.SearchFilter.FILTER_SONG ->
+                    Result.success(SearchResult(items = listOf(song, playlist), continuation = "cont-1"))
+                YouTube.SearchFilter.FILTER_ALBUM -> Result.success(SearchResult(items = listOf(album, song)))
+                YouTube.SearchFilter.FILTER_ARTIST -> Result.success(SearchResult(items = listOf(artist, song)))
+                YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST -> Result.success(SearchResult(items = listOf(playlist)))
+                YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST -> Result.success(SearchResult(items = listOf(playlist)))
+                else -> Result.success(SearchResult(items = emptyList()))
+            }
+        }
 
         val result = repository().search("  test query  ")
 
-        assertEquals(1, gateway.searchCalls)
+        assertEquals(5, gateway.searchCalls)
         assertEquals("test query", gateway.lastSearchQuery)
+        assertEquals(result.tracks.size, 1)
         assertEquals("cont-1", result.continuation)
+        assertEquals(listOf("MPREb_1"), result.albums.map { it.browseId })
+        assertEquals("Artist One", result.albums.single().artistName)
+        assertEquals(2024, result.albums.single().year)
+        assertEquals(listOf("UC1"), result.artists.map { it.id })
+        assertEquals(listOf("PL1"), result.playlists.map { it.id })
+        assertEquals("10 songs", result.playlists.single().songCountText)
+        assertTrue(result.failedCategories.isEmpty())
         val mapped = result.tracks.single()
         assertEquals("v1", mapped.id)
         assertEquals("Song One", mapped.title)
@@ -115,7 +148,9 @@ class MusicRepositoryTest {
         val e = assertFailsWith<StreamResolutionException> { repository().search("x") }
         assertTrue(e.message!!.contains("search failed", ignoreCase = true))
         assertTrue(e.message!!.contains("boom"))
-        assertEquals("boom", e.cause?.message)
+        // Coroutine stack-trace recovery may wrap the thrown exception, so inspect the chain.
+        val root = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is IllegalStateException }
+        assertEquals("boom", root?.message)
     }
 
     @Test
@@ -124,6 +159,85 @@ class MusicRepositoryTest {
         gateway.search = Result.success(SearchResult(items = listOf(song)))
         val mapped = repository().search("q").tracks.single()
         assertEquals(-1L, mapped.durationMs)
+    }
+
+    @Test
+    fun partialCategoryFailureIsReportedNotSilentlyEmpty() = runBlocking {
+        gateway.searchHandler = { filter ->
+            if (filter == YouTube.SearchFilter.FILTER_ALBUM) {
+                Result.failure(IllegalStateException("albums down"))
+            } else if (filter == YouTube.SearchFilter.FILTER_SONG) {
+                Result.success(SearchResult(items = listOf(SongItem(id = "v1", title = "Song", artists = emptyList(), thumbnail = "t"))))
+            } else {
+                Result.success(SearchResult(items = emptyList()))
+            }
+        }
+        val result = repository().search("q")
+        assertEquals(listOf("v1"), result.tracks.map { it.id })
+        assertEquals(listOf("Albums"), result.failedCategories)
+    }
+
+    @Test
+    fun duplicateResultsAreDroppedPerCategory() = runBlocking {
+        val song = SongItem(id = "v1", title = "Song", artists = emptyList(), thumbnail = "t")
+        gateway.searchHandler = { filter ->
+            if (filter == YouTube.SearchFilter.FILTER_SONG) {
+                Result.success(SearchResult(items = listOf(song, song)))
+            } else {
+                Result.success(SearchResult(items = emptyList()))
+            }
+        }
+        assertEquals(listOf("v1"), repository().search("q").tracks.map { it.id })
+    }
+
+    @Test
+    fun searchContinuationMapsNextSongPageAndNextToken() = runBlocking {
+        gateway.continuationHandler = { token ->
+            assertEquals("cont-1", token)
+            Result.success(
+                SearchResult(
+                    items = listOf(
+                        SongItem(id = "v2", title = "Song Two", artists = emptyList(), thumbnail = "t"),
+                        SongItem(id = "v2", title = "Duplicate", artists = emptyList(), thumbnail = "t"),
+                        SongItem(id = "v3", title = "Song Three", artists = emptyList(), thumbnail = "t"),
+                    ),
+                    continuation = "cont-2",
+                ),
+            )
+        }
+        val result = repository().searchContinuation("  cont-1  ")
+        assertEquals(listOf("v2", "v3"), result.tracks.map { it.id })
+        assertEquals("cont-2", result.continuation)
+    }
+
+    @Test
+    fun searchContinuationBlankSkipsNetworkAndFailureIsSurfaced() = runBlocking {
+        assertTrue(repository().searchContinuation("   ").tracks.isEmpty())
+        assertEquals(0, gateway.continuationCalls)
+        gateway.continuationHandler = { Result.failure(IllegalStateException("unavailable")) }
+        val e = assertFailsWith<StreamResolutionException> { repository().searchContinuation("cont-1") }
+        assertTrue(e.message!!.contains("load more", ignoreCase = true))
+    }
+
+    @Test
+    fun playlistTracksResolvesAndDedupesRealTracks() = runBlocking {
+        gateway.playlistHandler = { id ->
+            Result.success(
+                listOf(
+                    DesktopTrack(id = "$id-1", title = "One", artists = emptyList()),
+                    DesktopTrack(id = "$id-1", title = "One", artists = emptyList()),
+                    DesktopTrack(id = "$id-2", title = "Two", artists = emptyList()),
+                ),
+            )
+        }
+        assertEquals(listOf("PL1-1", "PL1-2"), repository().playlistTracks("PL1").map { it.id })
+    }
+
+    @Test
+    fun playlistTracksFailureIsSurfaced() = runBlocking {
+        gateway.playlistHandler = { Result.failure(IllegalStateException("unavailable")) }
+        val e = assertFailsWith<StreamResolutionException> { repository().playlistTracks("PL1") }
+        assertTrue(e.message!!.contains("playlist", ignoreCase = true))
     }
 
     // ---- stream resolution fallback chain ----
@@ -633,8 +747,16 @@ class MusicRepositoryTest {
 
     private class FakeGateway : YouTubeGateway {
         var search: Result<SearchResult> = Result.failure(IllegalStateException("search not configured"))
+        var searchHandler: ((YouTube.SearchFilter) -> Result<SearchResult>)? = null
         var searchCalls = 0
         var lastSearchQuery: String? = null
+        var continuationHandler: (String) -> Result<SearchResult> = {
+            Result.failure(IllegalStateException("continuation not configured"))
+        }
+        var continuationCalls = 0
+        var playlistHandler: (String) -> Result<List<DesktopTrack>> = {
+            Result.failure(IllegalStateException("playlist not configured"))
+        }
 
         var visitor: Result<String> = Result.success("visitor")
         var visitorCalls = 0
@@ -651,11 +773,19 @@ class MusicRepositoryTest {
         var streamHandler: (PlayerResponse.StreamingData.Format, String, YouTubeClient) -> Result<String> =
             { f, _, _ -> f.url?.let { Result.success(it) } ?: Result.failure(IllegalStateException("no url")) }
 
-        override suspend fun searchSongs(query: String): Result<SearchResult> {
+        override suspend fun search(query: String, filter: YouTube.SearchFilter): Result<SearchResult> {
             searchCalls++
             lastSearchQuery = query
-            return search
+            return searchHandler?.invoke(filter) ?: search
         }
+
+        override suspend fun searchContinuation(continuation: String): Result<SearchResult> {
+            continuationCalls++
+            return continuationHandler(continuation)
+        }
+
+        override suspend fun playlistTracks(playlistId: String): Result<List<DesktopTrack>> =
+            playlistHandler(playlistId)
 
         override suspend fun player(
             videoId: String,

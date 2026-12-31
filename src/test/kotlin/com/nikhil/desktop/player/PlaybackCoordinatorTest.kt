@@ -24,7 +24,11 @@ import kotlin.test.assertNull
 class PlaybackCoordinatorTest {
 
     private class NoopGateway : YouTubeGateway {
-        override suspend fun searchSongs(query: String): Result<SearchResult> =
+        override suspend fun search(query: String, filter: YouTube.SearchFilter): Result<SearchResult> =
+            Result.failure(IllegalStateException("unused"))
+        override suspend fun searchContinuation(continuation: String): Result<SearchResult> =
+            Result.failure(IllegalStateException("unused"))
+        override suspend fun playlistTracks(playlistId: String): Result<List<DesktopTrack>> =
             Result.failure(IllegalStateException("unused"))
         override suspend fun player(
             videoId: String,

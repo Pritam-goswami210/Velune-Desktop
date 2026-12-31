@@ -20,11 +20,11 @@
 
 | Home — "Listen again" and "Recently played" |
 | --- |
-| ![Home screen](docs/screenshots/home.png) |
+| ![Home screen](docs/screenshots/v2-home-discovery.png) |
 
 | Search results with the now-playing bar | Expanded Now Playing |
 | --- | --- |
-| ![Search results and now-playing bar](docs/screenshots/now-playing-bar.png) | ![Expanded Now Playing](docs/screenshots/now-playing.png) |
+| ![Search results and now-playing bar](docs/screenshots/v2-phase7-search-results.png) | ![Expanded Now Playing](docs/screenshots/v2-now-playing-normal.png) |
 
 ---
 
@@ -35,6 +35,23 @@ Velune Desktop is the Windows companion of the [Velune](https://github.com/nikhi
 It talks directly to YouTube Music through the shared `innertube` Kotlin module and keeps your library, playlists, history and settings locally as JSON under `%APPDATA%\Velune`.
 
 ---
+
+## Original Project and Credits
+
+Velune Desktop is built on the foundation of **[Velune](https://github.com/nikhilvishwakarma00/Velune)**, the open-source Android YouTube Music client created and maintained by **Nikhil Vishwakarma**.
+
+The original Velune project — built with Kotlin and Jetpack Compose for Android — provided the technical foundation for important backend functionality in this desktop implementation. Its original architecture, backend implementation, and the shared `innertube` YouTube Music client module helped us understand and implement the desktop application's backend, particularly the InnerTube API integration, stream resolution, and YouTube Music client architecture that this desktop port depends on.
+
+This desktop implementation was inspired by Velune and would not have been possible without the original project's open-source work.
+
+- **Original project**: [Velune](https://github.com/nikhilvishwakarma00/Velune) by Nikhil Vishwakarma
+- **Original repository**: https://github.com/nikhilvishwakarma00/Velune
+- **License**: The original Velune project is open source; Velune Desktop is also licensed under GPL-3.0 (see [LICENSE](LICENSE)).
+
+Velune Desktop is an independent desktop port and is not affiliated with, endorsed by, or sponsored by Nikhil Vishwakarma or the original Velune project maintainers.
+
+---
+
 
 ## Features
 
@@ -50,6 +67,7 @@ It talks directly to YouTube Music through the shared `innertube` Kotlin module 
 | **History** | Listening history with timestamps, "Play recent", remove entries and clear history. |
 | **Stats** | Listening activity for the last 14 days with top tracks and top artists. |
 | **Settings** | Optional InnerTube PoTokens (player, GVS, web-client toggle), save/clear tokens, and the on-disk storage folder. |
+| **GitHub Hub** | Browse repository status, releases and update checks; download release assets with SHA-256 verification when a checksum is published; open prefilled bug/feature issue forms in your browser. |
 | **Track actions (expanded player)** | Save/remove, share track, play next and add to queue. |
 | **Persistence** | Automatic JSON persistence (`library.json`, `settings.json`) with atomic writes and recovery from corrupt files. |
 | **UI** | Dark, responsive layout (sidebar switches to a rail and then collapses as the window narrows), custom Canvas icon set, hover scale on track items, focus rings and accessibility descriptions. |
@@ -64,10 +82,10 @@ It talks directly to YouTube Music through the shared `innertube` Kotlin module 
 | UI | Compose Multiplatform 1.12.0 (Compose Foundation, Material 3, Desktop) |
 | Audio engine | vlcj 4.8.0 → LibVLC (VLC 3.x) |
 | YouTube Music API | Shared `:innertube` module (Ktor client, kotlinx.serialization, NewPipeExtractor on JitPack) |
-| Lyrics | LRCLIB HTTP provider (`lyrics/` package — present, not yet wired to the UI) |
+| Lyrics | LRCLIB HTTP provider (`lyrics/` package), wired to the Lyrics screen |
 | Persistence | kotlinx.serialization JSON files in the app data directory |
 | Build | Gradle 9.3.1 (wrapper included), Compose Desktop packaging (`jpackage` + WiX) |
-| Tests | `kotlin("test")` — 134 tests across 18 suites |
+| Tests | `kotlin("test")` - 284 tests across 41 suites |
 
 ---
 
@@ -158,8 +176,15 @@ Velune-Desktop/
 ### Download the Windows installer
 
 1. Open the [Releases](https://github.com/Pritam-goswami210/Velune-Desktop/releases) page.
-2. Download `Velune-1.0.0.exe`.
-3. Run it. The installer lets you pick a destination folder (default: `%LOCALAPPDATA%\Velune`) and creates a Start-menu entry. No administrator rights are required.
+2. Download `Velune-2.1.0.exe` and, when present, `SHA256SUMS.txt`.
+3. Verify the checksum before running:
+   ```powershell
+   Get-FileHash .\Velune-2.1.0.exe -Algorithm SHA256
+   ```
+   Compare the lowercase hash with the entry for `Velune-2.1.0.exe` in `SHA256SUMS.txt`.
+4. Run it. The installer lets you pick a destination folder (default: `%LOCALAPPDATA%\Velune`) and creates a Start-menu entry. No administrator rights are required.
+
+**Note:** the Windows installer is **not code-signed**. Windows SmartScreen may show an "unknown publisher" warning; only proceed after verifying the published SHA-256 checksum.
 
 ### Requirements
 
@@ -245,13 +270,13 @@ msiexec /x "{PRODUCT-CODE}" /qn
 
 These are honest, current limitations — not hidden behind mock behaviour:
 
-- **Queue and Lyrics screens are not reachable yet.** `QueueScreen`, `LyricsScreen`, `SleepTimerController` and the LRCLIB lyrics provider exist in the codebase, but the "Open queue", "Sleep timer" and "Lyrics" buttons in the expanded player are not wired to them.
-- **Some expanded-player menu entries are placeholders.** "Add to playlist" and "Download" are disabled; "New playlist", "View album", "View artist" and "Show lyrics" in the expanded player's menu do not act yet.
-- **Downloads / offline mode** are not implemented. Streams are resolved on demand; the "Download" menu item is intentionally disabled.
-- **Explore browsing** is a placeholder screen; Home discovery and search are live.
-- **Playlists** can be filled from the Playlists screen using "Add queue" or "Add saved"; queue drag-reorder is not implemented (play-next, remove and clear exist in the queue logic but are not exposed in the UI yet).
+- **Downloads / offline mode** are not implemented. Streams are resolved on demand; there is no Download action in the UI.
+- **Explore** searches YouTube Music albums and shows album detail; there is no editorial feed.
+- **Artist actions** play the artist's top tracks; there is no dedicated artist page yet.
+- **Playlists** can be filled from the Playlists screen using "Add queue" or "Add saved", or from the track menu ("Add to playlist" / "New playlist"). Queue reordering uses move up/down buttons rather than drag-and-drop.
+- **Lyrics** come from LRCLIB if a matching entry exists; songs without a match show an honest empty state. Plain lyrics are not auto-scrolled (only timed lyrics are).
 - **Stream resolution** depends on YouTube Music's evolving InnerTube clients. Optional PoTokens can be configured in Settings for web clients; without them the app falls back to clients that return direct audio URLs, which may change over time.
-- **Expanded Now Playing is not scrollable** and can clip its outer transport row on short windows; the default 1200×800 window and maximized windows show it fully.
+- **Expanded Now Playing** scrolls vertically on short windows.
 - **Media keys / media-session integration** is not implemented.
 - **Playback position** is not restored across restarts.
 - The build targets **Windows** first; other desktop targets have not been packaged or tested.
@@ -260,15 +285,15 @@ These are honest, current limitations — not hidden behind mock behaviour:
 
 ## Roadmap
 
-- [ ] Wire the expanded player's Queue and Lyrics buttons to the existing Queue and Lyrics screens
-- [ ] Wire the sleep timer controls to the existing `SleepTimerController`
-- [ ] Add-to-playlist picker and new-playlist creation in the track action menu
-- [ ] Expose queue play-next / remove / clear actions in the UI
-- [ ] Drag-to-reorder queue
-- [ ] Auto-scroll synced lyrics
+- [x] Wire the expanded player's Queue and Lyrics buttons to the existing Queue and Lyrics screens
+- [x] Wire the sleep timer controls to the existing `SleepTimerController`
+- [x] Add-to-playlist picker and new-playlist creation in the track action menu
+- [x] Expose queue play-next / remove / clear actions in the UI
+- [ ] Drag-to-reorder queue (move up/down buttons exist)
+- [x] Auto-scroll synced lyrics
 - [ ] Windows media-key and media-session integration
 - [ ] Download/offline caching where permitted
-- [ ] Explore browsing feed
+- [x] Explore browsing (search + album detail)
 - [ ] Remember playback position across restarts
 
 ---

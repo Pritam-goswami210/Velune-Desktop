@@ -18,6 +18,8 @@ data class SearchUiState(
     val results: MusicSearchResults? = null,
     val isSearching: Boolean = false,
     val error: String? = null,
+    val isLoadingMore: Boolean = false,
+    val loadMoreError: String? = null,
 )
 
 /** Debounced, latest-wins search: stale responses never overwrite newer queries. */
@@ -25,11 +27,13 @@ class SearchController(
     private val scope: CoroutineScope,
     private val search: suspend (String) -> MusicSearchResults,
     private val debounceMs: Long = 300L,
+    private val loadMore: suspend (String) -> MusicSearchResults = { MusicSearchResults() },
 ) {
     private val _state = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
 
     private var searchJob: Job? = null
+    private var loadMoreJob: Job? = null
     private var generation = 0L
     private var scheduledQuery: String? = null
     private var pendingDebounce = false
@@ -62,6 +66,37 @@ class SearchController(
 
     fun retry() = submitNow()
 
+    /** Appends the next provider page of songs; ignored when nothing more to load or a request is active. */
+    fun loadMore() {
+        val current = _state.value
+        val continuation = current.results?.continuation?.takeIf { it.isNotBlank() } ?: return
+        if (current.isSearching || current.isLoadingMore) return
+        val requestGen = generation
+        loadMoreJob?.cancel()
+        _state.update { it.copy(isLoadingMore = true, loadMoreError = null) }
+        loadMoreJob = scope.launch {
+            try {
+                val more = loadMore(continuation)
+                if (requestGen != generation) return@launch
+                _state.update { state ->
+                    val base = state.results ?: return@update state
+                    state.copy(
+                        results = mergeSearchResults(base, more),
+                        isLoadingMore = false,
+                        loadMoreError = null,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (requestGen != generation) return@launch
+                _state.update {
+                    it.copy(isLoadingMore = false, loadMoreError = e.message ?: "Couldn't load more results")
+                }
+            }
+        }
+    }
+
     /** Clears the query and cancels any in-flight/debounced request. */
     fun clear() {
         scheduledQuery = null
@@ -73,6 +108,8 @@ class SearchController(
         generation++
         searchJob?.cancel()
         searchJob = null
+        loadMoreJob?.cancel()
+        loadMoreJob = null
         scheduledQuery = null
         pendingDebounce = false
         _state.update {
@@ -81,7 +118,9 @@ class SearchController(
                 results = null,
                 isSearching = false,
                 error = null,
-            ) else it.copy(isSearching = false)
+                isLoadingMore = false,
+                loadMoreError = null,
+            ) else it.copy(isSearching = false, isLoadingMore = false, loadMoreError = null)
         }
     }
 
@@ -89,8 +128,10 @@ class SearchController(
         scheduledQuery = trimmed
         val requestGen = ++generation
         searchJob?.cancel()
+        loadMoreJob?.cancel()
+        loadMoreJob = null
         pendingDebounce = delayMs > 0
-        _state.update { it.copy(isSearching = true, error = null) }
+        _state.update { it.copy(isSearching = true, error = null, isLoadingMore = false, loadMoreError = null) }
         searchJob = scope.launch {
             if (delayMs > 0) delay(delayMs)
             if (requestGen != generation) return@launch
@@ -122,3 +163,13 @@ class SearchController(
         }
     }
 }
+
+/** Appends a continuation page to existing results, dropping duplicates; never mutates inputs. */
+internal fun mergeSearchResults(base: MusicSearchResults, more: MusicSearchResults): MusicSearchResults =
+    base.copy(
+        tracks = (base.tracks + more.tracks).distinctBy { it.id },
+        albums = (base.albums + more.albums).distinctBy { it.browseId },
+        artists = (base.artists + more.artists).distinctBy { it.id ?: it.name.lowercase() },
+        playlists = (base.playlists + more.playlists).distinctBy { it.id },
+        continuation = more.continuation,
+    )

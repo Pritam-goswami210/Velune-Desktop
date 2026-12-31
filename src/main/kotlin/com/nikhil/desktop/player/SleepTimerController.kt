@@ -80,8 +80,11 @@ class SleepTimerController(
         tickerJob = scope.launch {
             while (isActive) {
                 val endsAtNow = _state.value.timerEndsAtMs ?: break
-                _remainingMs.value = (endsAtNow - now()).coerceAtLeast(0L)
                 delay(tickMs)
+                // Re-check active after the delay: cancel() may have cleared the state while
+                // this iteration was sleeping, so do not resurrect a stale remaining time.
+                if (!isActive) return@launch
+                _remainingMs.value = (endsAtNow - now()).coerceAtLeast(0L)
             }
         }
     }

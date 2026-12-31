@@ -24,6 +24,7 @@ import com.nikhil.yt.innertube.models.YTItem
 import com.nikhil.yt.innertube.models.filterExplicit
 import com.nikhil.yt.innertube.models.getItems
 import com.nikhil.yt.innertube.models.oddElements
+import com.nikhil.yt.innertube.utils.parseTime
 
 data class ArtistSection(
     val title: String,
@@ -85,7 +86,9 @@ data class ArtistPage(
                         id = it.navigationEndpoint?.browseEndpoint?.browseId ?: return@let null
                     )
                 },
-                duration = null,
+                duration = renderer.fixedColumns?.firstOrNull()
+                    ?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.firstOrNull()
+                    ?.text?.parseTime(),
                 thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
                 explicit = renderer.badges?.find {
                     it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"
